@@ -87,7 +87,12 @@ def gated(tmp_path, monkeypatch):
         monkeypatch.setattr(cli.token, "is_valid", lambda *a: False)
         monkeypatch.setattr(cli.token, "write", lambda *a: None)
         monkeypatch.setattr(cli.mutants, "generate", lambda *a: [MUTANT] * len(outcomes))
-        monkeypatch.setattr(cli.runner, "baseline_green", lambda *a: baseline)
+
+        def fake_baseline(_repo, tests, _cmd):
+            seen["baseline_tests"] = tests
+            return baseline
+
+        monkeypatch.setattr(cli.runner, "baseline_green", fake_baseline)
         monkeypatch.setattr(cli.runner, "rerun_unmutated", lambda *a: None)
         monkeypatch.setattr(cli.waivers, "waived", lambda *a: None)
         remaining = list(outcomes)
@@ -149,6 +154,34 @@ def test_empty_coverage_says_so_instead_of_silently_widening(gated):
 def test_nonempty_coverage_stays_quiet_about_the_empty_notice(gated):
     seen = gated([runner.KILLED], repo_mod.Config(), baseline=1.0, cover={1: ["t.py::test_x"]})
     assert not any("coverage came back empty" in line for line in seen["lines"])
+
+
+def test_baseline_runs_only_the_covering_tests_the_mutants_run(gated):
+    seen = gated([runner.KILLED], repo_mod.Config(), baseline=1.0, cover={1: ["u.py::test_x|run"]})
+    assert seen["baseline_tests"] == ["u.py::test_x"]
+
+
+def test_baseline_falls_back_to_all_candidates_when_coverage_is_empty(gated):
+    empty = cli.coverage_map.EmptyCoverageError("the coverage run failed")
+    seen = gated([runner.KILLED], repo_mod.Config(), baseline=1.0, cover=empty)
+    assert seen["baseline_tests"] == ["t.py"]
+
+
+def test_baseline_includes_all_candidates_when_a_mutant_line_has_no_coverage(gated):
+    seen = gated([runner.KILLED], repo_mod.Config(), baseline=1.0, cover={2: ["u.py::test_x|run"]})
+    assert seen["baseline_tests"] == ["t.py"]
+
+
+def test_baseline_covers_the_whole_file_a_shared_setup_mutant_runs(gated):
+    cover = {1: ["u.py::test_x|setup"]}
+    seen = gated([runner.KILLED], repo_mod.Config(), baseline=1.0, cover=cover)
+    assert seen["baseline_tests"] == ["u.py"]
+
+
+def test_progress_counts_mutants_from_one(gated):
+    seen = gated([runner.KILLED, runner.KILLED], repo_mod.Config(), baseline=1.0)
+    progress = [line.split(" src/x.py")[0] for line in seen["lines"] if line.startswith("  [")]
+    assert progress == ["  [1/2]", "  [2/2]"]
 
 
 def test_a_non_python_target_never_gets_the_empty_coverage_notice(gated):

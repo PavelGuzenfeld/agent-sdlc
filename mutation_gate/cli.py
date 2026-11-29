@@ -117,6 +117,19 @@ def _shared_setup_tests(contexts: list[str]) -> list[str]:
     return sorted(files | {t for t in _test_ids(contexts) if _test_file(t) not in files})
 
 
+def _mutant_stages(m, cover: dict, executed: list[str], all_tests: list[str]) -> list[list[str]]:
+    contexts = cover.get(m.line, [])
+    tests = _test_ids(contexts)
+    import_only = m.line in cover and not tests
+    if import_only and executed:
+        stages = [executed, all_tests]
+    elif any(c.endswith(SETUP_PHASE) for c in contexts):
+        stages = [_shared_setup_tests(contexts), all_tests]
+    else:
+        stages = [tests or all_tests]
+    return [s for i, s in enumerate(stages) if s not in stages[:i]]
+
+
 def _gate_file(
     repo, rel: str, lines: set[int], wvs, on_demand: bool = False
 ) -> tuple[bool, list, list]:
@@ -164,7 +177,9 @@ def _gate_file(
     all_tests = [str(p.relative_to(repo.root)) for p in cands]
     executed = _test_ids([t for ids in cover.values() for t in ids])
 
-    baseline = runner.baseline_green(repo, all_tests, lang_cfg.test_command)
+    stages_by_mutant = [_mutant_stages(m, cover, executed, all_tests) for m in generated]
+    baseline_tests = sorted({t for stages in stages_by_mutant for t in stages[0]})
+    baseline = runner.baseline_green(repo, baseline_tests, lang_cfg.test_command)
     configured = repo.config.mutant_timeout_for(rel)
     timeout = configured if configured else max(30.0, baseline * TIMEOUT_FACTOR)
     source = "configured" if configured else "from baseline"
@@ -174,17 +189,7 @@ def _gate_file(
     every = _every_mutant(repo, rel) if any(w.text and w.file == rel for w in wvs) else []
     lines = _source_lines(repo, rel) if every else []
     total = len(generated)
-    for index, m in enumerate(generated, 1):
-        contexts = cover.get(m.line, [])
-        tests = _test_ids(contexts)
-        import_only = m.line in cover and not tests
-        if import_only and executed:
-            stages = [executed, all_tests]
-        elif any(c.endswith(SETUP_PHASE) for c in contexts):
-            stages = [_shared_setup_tests(contexts), all_tests]
-        else:
-            stages = [tests or all_tests]
-        stages = [s for i, s in enumerate(stages) if s not in stages[:i]]
+    for index, (m, stages) in enumerate(zip(generated, stages_by_mutant), 1):
         # Progress on every mutant: a silent run is indistinguishable from a hang.
         _emit(f"  [{index}/{total}] {rel}:{m.line}:{m.column} {m.old} => {m.new}")
         for selected in stages:
