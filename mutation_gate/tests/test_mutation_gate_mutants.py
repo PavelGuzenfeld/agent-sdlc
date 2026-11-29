@@ -983,3 +983,45 @@ def test_a_name_compared_to_another_string_is_still_mutated(tmp_path):
 def test_mutant_built_without_a_column_idents_at_column_zero():
     mutant = mutants.Mutant("a.py", 3, 0, 1, "0", "1", "literal")
     assert mutant.ident == "a.py:3:0:literal:0 => 1"
+
+
+GDSCRIPT_WAIVER = (
+    "[[waiver]]\n"
+    'file = "a.gd"\n'
+    "line = 1\n"
+    'old = """1 + 2"""\n'
+    'new = """1 - 2"""\n'
+    'reason = "r"\n'
+)
+
+
+def _gdscript_file_dry_run_err(tmp_path, monkeypatch, capsys, sgconfig):
+    vocabulary_check._gdscript_ready.cache_clear()
+    repo = Repo(root=tmp_path, origin="", remotes=(), config=Config())
+    (tmp_path / "a.gd").write_text("var x = 1 + 3\n")
+    (tmp_path / ".mutation-gate-waivers.toml").write_text(GDSCRIPT_WAIVER)
+    if sgconfig:
+        (tmp_path / "sgconfig.yml").write_text(sgconfig)
+    monkeypatch.setattr(cli, "discover", lambda cwd=None: repo)
+    monkeypatch.setattr(cli, "skip_reason", lambda repo: None)
+    monkeypatch.setattr(cli.runner, "repo_lock", lambda repo: contextlib.nullcontext())
+    monkeypatch.setattr(cli.model_vv, "git", _not_a_git_repo)
+    assert cli.main(["--file", "a.gd", "--dry-run"]) == 0
+    return capsys.readouterr().err
+
+
+@pytest.mark.parametrize("sgconfig", [GDSCRIPT_BROKEN_SGCONFIG, None])
+def test_file_dry_run_with_the_gdscript_parser_missing_reports_it_once_and_no_stale_waivers(
+    tmp_path, monkeypatch, capsys, sgconfig
+):
+    err = _gdscript_file_dry_run_err(tmp_path, monkeypatch, capsys, sgconfig)
+    assert err.count(vocabulary_check.GDSCRIPT_MISSING) == 1
+    assert "waiver at line" not in err
+
+
+def test_file_dry_run_with_the_gdscript_parser_present_still_reports_a_stale_waiver(
+    tmp_path, monkeypatch, capsys
+):
+    _require_gdscript_parser()
+    err = _gdscript_file_dry_run_err(tmp_path, monkeypatch, capsys, GDSCRIPT_SGCONFIG)
+    assert "stale after an edit above it?" in err

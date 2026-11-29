@@ -58,6 +58,8 @@ def _warn_stale_waivers(repo, rel: str, wvs) -> None:
     """
     if not any(w.file == rel and w.line and not w.uncovered for w in wvs):
         return
+    if mutants.language_of(rel) == "gdscript" and mutants._gdscript_config(repo.root) is None:
+        return
     try:
         every = _every_mutant(repo, rel)
     except (OSError, GateError, ValueError):
