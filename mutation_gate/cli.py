@@ -130,6 +130,12 @@ def _baseline_timeout(repo, rel: str, tests: list[str], test_command: str, label
     return timeout
 
 
+def _gdscript_narrow_tests(repo, rel: str) -> list[str]:
+    if not rel.endswith(".gd"):
+        return []
+    return [str(p.relative_to(repo.root)) for p in coverage_map.gdscript_narrow_tests(repo, rel)]
+
+
 def _gate_file(
     repo, rel: str, lines: set[int], wvs, on_demand: bool = False
 ) -> tuple[bool, list, list]:
@@ -177,7 +183,8 @@ def _gate_file(
     all_tests = [str(p.relative_to(repo.root)) for p in cands]
     executed = _test_ids([t for ids in cover.values() for t in ids])
 
-    covering = executed or all_tests
+    narrow = _gdscript_narrow_tests(repo, rel)
+    covering = executed or narrow or all_tests
     timeout = _baseline_timeout(repo, rel, covering, lang_cfg.test_command, "baseline")
     full_set_timeout = None
     proven_green = covering
@@ -195,7 +202,7 @@ def _gate_file(
         elif any(c.endswith(SETUP_PHASE) for c in contexts):
             stages = [_shared_setup_tests(contexts), all_tests]
         else:
-            stages = [tests or all_tests]
+            stages = [narrow, all_tests] if narrow and not tests else [tests or all_tests]
         stages = [s for i, s in enumerate(stages) if s not in stages[:i]]
         # Progress on every mutant: a silent run is indistinguishable from a hang.
         _emit(f"  [{index}/{total}] {rel}:{m.line}:{m.column} {m.old} => {m.new}")
