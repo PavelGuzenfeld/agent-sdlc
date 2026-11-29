@@ -191,7 +191,7 @@ def _gate_file(
 
     survivors, blocked, timed_out = [], False, 0
     every = _every_mutant(repo, rel) if any(w.text and w.file == rel for w in wvs) else []
-    lines = _source_lines(repo, rel) if every else []
+    source_lines = _source_lines(repo, rel) if every else []
     total = len(generated)
     for index, m in enumerate(generated, 1):
         contexts = cover.get(m.line, [])
@@ -221,7 +221,7 @@ def _gate_file(
         if result.verdict in (runner.KILLED, runner.KILLED_TIMEOUT):
             timed_out += result.verdict == runner.KILLED_TIMEOUT
             continue
-        waiver = waivers.waived(wvs, m, every, lines)
+        waiver = waivers.waived(wvs, m, every, source_lines)
         if waiver:
             _emit(f"  {rel}:{m.line}:{m.column} {m.old} => {m.new}  SURVIVED (waived: {waiver.reason})")
             continue
