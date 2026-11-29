@@ -1,0 +1,106 @@
+"""Intent (#541): the per-file baseline runs the tests coverage selected, and
+the per-mutant timeout comes from that run. A mutant stage that runs more than
+the covering set is proven green and timed by a full-candidate-set baseline."""
+
+import pytest
+
+from mutation_gate import cli, coverage_map, runner
+from mutation_gate.mutants import Mutant
+from mutation_gate.repo import Config, GateError, Repo
+from mutation_gate.tests.test_mutation_gate_coverage_map import _write_coverage_db
+
+TEST_COVERED_LINE = 5
+NEVER_EXECUTED_LINE = 9
+EXECUTING_TEST = "tests/test_double.py::test_double"
+ALL_CANDIDATES = ["tests/test_double.py", "tests/test_limit.py"]
+COVERING_SECONDS = 2.0
+FULL_SECONDS = 200.0
+COVERING_TIMEOUT = 30.0
+FULL_TIMEOUT = FULL_SECONDS * cli.TIMEOUT_FACTOR
+
+
+def _mutant(line):
+    return Mutant(file="mod.py", line=line, start=0, end=1, old="a", new="b", kind="op")
+
+
+@pytest.fixture
+def gate(tmp_path, monkeypatch):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "mod.py").write_text("LIMIT = 5\n")
+    tests = [tmp_path / rel for rel in ALL_CANDIDATES]
+    for test in tests:
+        test.write_text("x\n")
+    repo = Repo(root=tmp_path, origin="", remotes=(), config=Config())
+    monkeypatch.setattr(coverage_map, "CACHE_ROOT", tmp_path / "cache")
+    monkeypatch.setattr(coverage_map, "candidates", lambda *_: tests)
+    monkeypatch.setattr(coverage_map, "blob_hashes", lambda *_: ["h"])
+    monkeypatch.setattr(cli.token, "is_valid", lambda *_: False)
+    monkeypatch.setattr(cli.token, "write", lambda *_: None)
+    monkeypatch.setattr(cli.runner, "rerun_unmutated", lambda *_: None)
+    monkeypatch.setattr(cli.waivers, "waived", lambda *_: None)
+    emitted = []
+    monkeypatch.setattr(cli, "_emit", emitted.append)
+
+    def run_capped(*_):
+        _write_coverage_db(
+            tmp_path / ".coverage",
+            str((tmp_path / "mod.py").resolve()),
+            {f"{EXECUTING_TEST}|run": [TEST_COVERED_LINE]},
+        )
+        return runner.PASSED
+
+    monkeypatch.setattr(cli.runner, "run_capped", run_capped)
+
+    def run(line, broken_test=None, killer=EXECUTING_TEST):
+        baselines, classified = [], []
+
+        def baseline_green(_repo, selected, _command):
+            baselines.append(selected)
+            if broken_test and any(t.startswith(broken_test) for t in selected):
+                raise GateError(f"baseline suite failed unmutated: {broken_test}")
+            return COVERING_SECONDS if selected == [EXECUTING_TEST] else FULL_SECONDS
+
+        def classify(_repo, mutant, selected, _command, timeout):
+            classified.append((selected, timeout))
+            killed = any(t.startswith(killer) for t in selected)
+            return runner.Result(mutant, runner.KILLED if killed else runner.SURVIVED, selected)
+
+        monkeypatch.setattr(cli.runner, "baseline_green", baseline_green)
+        monkeypatch.setattr(cli.runner, "classify", classify)
+        monkeypatch.setattr(cli.mutants, "generate", lambda *_: [_mutant(line)])
+        cli._gate_file(repo, "mod.py", {line}, [])
+        return baselines, classified, emitted
+
+    return run
+
+
+def test_baseline_runs_the_covering_tests_not_every_candidate(gate):
+    baselines, classified, _ = gate(TEST_COVERED_LINE)
+
+    assert baselines == [[EXECUTING_TEST]]
+    assert classified == [([EXECUTING_TEST], COVERING_TIMEOUT)]
+
+
+def test_timeout_is_derived_from_the_covering_baseline_duration(gate):
+    _, _, emitted = gate(TEST_COVERED_LINE)
+
+    assert "  mod.py: baseline 2.0s, per-mutant timeout 30s (from baseline)" in emitted
+
+
+def test_broken_test_outside_the_covering_set_does_not_yield_a_false_kill_on_fallback(gate):
+    with pytest.raises(GateError, match="test_limit"):
+        gate(NEVER_EXECUTED_LINE, broken_test="tests/test_limit.py", killer="tests/test_limit.py")
+
+
+def test_full_set_stage_is_timed_from_a_full_set_baseline(gate):
+    baselines, classified, emitted = gate(NEVER_EXECUTED_LINE, killer="nothing")
+
+    assert baselines == [[EXECUTING_TEST], ALL_CANDIDATES]
+    assert classified == [(ALL_CANDIDATES, FULL_TIMEOUT)]
+    assert "  mod.py: full-set baseline 200.0s, per-mutant timeout 1200s (from baseline)" in emitted
+
+
+def test_full_baseline_runs_once_for_the_file_not_per_stage(gate):
+    baselines, _, _ = gate(NEVER_EXECUTED_LINE, killer="nothing")
+
+    assert baselines.count(ALL_CANDIDATES) == 1

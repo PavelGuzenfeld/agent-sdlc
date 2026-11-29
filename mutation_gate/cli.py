@@ -119,6 +119,17 @@ def _shared_setup_tests(contexts: list[str]) -> list[str]:
     return sorted(files | {t for t in _test_ids(contexts) if _test_file(t) not in files})
 
 
+def _baseline_timeout(repo, rel: str, tests: list[str], test_command: str, label: str) -> float:
+    """Proves `tests` green unmutated, so a mutant run over any subset of them
+    cannot be killed by a failure the baseline never saw."""
+    baseline = runner.baseline_green(repo, tests, test_command)
+    configured = repo.config.mutant_timeout_for(rel)
+    timeout = configured if configured else max(30.0, baseline * TIMEOUT_FACTOR)
+    source = "configured" if configured else "from baseline"
+    _emit(f"  {rel}: {label} {baseline:.1f}s, per-mutant timeout {timeout:.0f}s ({source})")
+    return timeout
+
+
 def _gate_file(
     repo, rel: str, lines: set[int], wvs, on_demand: bool = False
 ) -> tuple[bool, list, list]:
@@ -166,11 +177,9 @@ def _gate_file(
     all_tests = [str(p.relative_to(repo.root)) for p in cands]
     executed = _test_ids([t for ids in cover.values() for t in ids])
 
-    baseline = runner.baseline_green(repo, all_tests, lang_cfg.test_command)
-    configured = repo.config.mutant_timeout_for(rel)
-    timeout = configured if configured else max(30.0, baseline * TIMEOUT_FACTOR)
-    source = "configured" if configured else "from baseline"
-    _emit(f"  {rel}: baseline {baseline:.1f}s, per-mutant timeout {timeout:.0f}s ({source})")
+    covering = executed or all_tests
+    timeout = _baseline_timeout(repo, rel, covering, lang_cfg.test_command, "baseline")
+    full_set_timeout = None
 
     survivors, blocked, timed_out = [], False, 0
     every = _every_mutant(repo, rel) if any(w.text and w.file == rel for w in wvs) else []
@@ -190,7 +199,14 @@ def _gate_file(
         # Progress on every mutant: a silent run is indistinguishable from a hang.
         _emit(f"  [{index}/{total}] {rel}:{m.line}:{m.column} {m.old} => {m.new}")
         for selected in stages:
-            result = runner.classify(repo, m, selected, lang_cfg.test_command, timeout)
+            stage_timeout = timeout
+            if not set(selected) <= set(covering):
+                if full_set_timeout is None:
+                    full_set_timeout = _baseline_timeout(
+                        repo, rel, all_tests, lang_cfg.test_command, "full-set baseline"
+                    )
+                stage_timeout = full_set_timeout
+            result = runner.classify(repo, m, selected, lang_cfg.test_command, stage_timeout)
             if result.verdict in (runner.KILLED, runner.KILLED_TIMEOUT):
                 break
         if result.verdict in (runner.KILLED, runner.KILLED_TIMEOUT):
