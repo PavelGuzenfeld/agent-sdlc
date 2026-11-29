@@ -366,7 +366,7 @@ def test_file_run_narrows_coverage_recorded_under_a_container_mount_path(
     baseline, *per_mutant, rerun = ran.read_text().splitlines()
     assert code == 0
     assert baseline == "tests/test_mod.py::test_f tests/test_mod.py::test_g"
-    assert rerun == "tests/test_mod.py"
+    assert rerun == baseline
     assert per_mutant and set(per_mutant) == {"tests/test_mod.py::test_f"}
 
 

@@ -180,6 +180,7 @@ def _gate_file(
     covering = executed or all_tests
     timeout = _baseline_timeout(repo, rel, covering, lang_cfg.test_command, "baseline")
     full_set_timeout = None
+    proven_green = covering
 
     survivors, blocked, timed_out = [], False, 0
     every = _every_mutant(repo, rel) if any(w.text and w.file == rel for w in wvs) else []
@@ -206,6 +207,7 @@ def _gate_file(
                         repo, rel, all_tests, lang_cfg.test_command, "full-set baseline"
                     )
                 stage_timeout = full_set_timeout
+                proven_green = all_tests
             result = runner.classify(repo, m, selected, lang_cfg.test_command, stage_timeout)
             if result.verdict in (runner.KILLED, runner.KILLED_TIMEOUT):
                 break
@@ -218,7 +220,7 @@ def _gate_file(
             continue
         survivors.append(m)
         blocked = True
-    runner.rerun_unmutated(repo, all_tests, lang_cfg.test_command)
+    runner.rerun_unmutated(repo, proven_green, lang_cfg.test_command)
     if timed_out:
         # Otherwise the score reads as a clean sweep and says nothing about what
         # produced it: a suite that hangs and a build that is merely slow time

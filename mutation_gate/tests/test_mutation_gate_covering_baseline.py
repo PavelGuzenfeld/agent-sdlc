@@ -39,7 +39,6 @@ def gate(tmp_path, monkeypatch):
     monkeypatch.setattr(coverage_map, "blob_hashes", lambda *_: ["h"])
     monkeypatch.setattr(cli.token, "is_valid", lambda *_: False)
     monkeypatch.setattr(cli.token, "write", lambda *_: None)
-    monkeypatch.setattr(cli.runner, "rerun_unmutated", lambda *_: None)
     monkeypatch.setattr(cli.waivers, "waived", lambda *_: None)
     emitted = []
     monkeypatch.setattr(cli, "_emit", emitted.append)
@@ -54,12 +53,14 @@ def gate(tmp_path, monkeypatch):
 
     monkeypatch.setattr(cli.runner, "run_capped", run_capped)
 
+    reruns = []
+
     def run(line, broken_test=None, killer=EXECUTING_TEST, empty_coverage=False):
         baselines, classified = [], []
 
         def baseline_green(_repo, selected, _command):
             baselines.append(selected)
-            if broken_test and any(t.startswith(broken_test) for t in selected):
+            if broken_test and selected == ALL_CANDIDATES:
                 raise GateError(f"baseline suite failed unmutated: {broken_test}")
             return COVERING_SECONDS if selected == COVERING_SET else FULL_SECONDS
 
@@ -70,6 +71,13 @@ def gate(tmp_path, monkeypatch):
 
         monkeypatch.setattr(cli.runner, "baseline_green", baseline_green)
         monkeypatch.setattr(cli.runner, "classify", classify)
+
+        def rerun_unmutated(_repo, selected, _command):
+            reruns.append(selected)
+            if broken_test and selected == ALL_CANDIDATES:
+                raise GateError("suite failed on the restored source")
+
+        monkeypatch.setattr(cli.runner, "rerun_unmutated", rerun_unmutated)
         monkeypatch.setattr(cli.mutants, "generate", lambda *_: [_mutant(line)])
         if empty_coverage:
             def no_coverage(*_):
@@ -79,6 +87,7 @@ def gate(tmp_path, monkeypatch):
         cli._gate_file(repo, "mod.py", {line}, [])
         return baselines, classified, emitted
 
+    run.reruns = reruns
     return run
 
 
@@ -120,3 +129,15 @@ def test_empty_coverage_baselines_every_candidate_and_times_from_it(gate):
     assert baselines == [ALL_CANDIDATES]
     assert classified == [(ALL_CANDIDATES, FULL_TIMEOUT)]
     assert "  mod.py: baseline 200.0s, per-mutant timeout 1200s (from baseline)" in emitted
+
+
+def test_broken_test_outside_the_covering_set_raises_no_restored_source_error_without_a_fallback_mutant(gate):
+    gate(TEST_COVERED_LINE, broken_test="tests/test_limit.py")
+
+    assert gate.reruns == [COVERING_SET]
+
+
+def test_restored_source_check_runs_the_full_set_once_the_full_set_baseline_ran(gate):
+    gate(NEVER_EXECUTED_LINE, killer="nothing")
+
+    assert gate.reruns == [ALL_CANDIDATES]
