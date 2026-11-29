@@ -328,7 +328,7 @@ def test_covering_tests_collects_a_real_per_test_context_for_the_target(tmp_path
 
     mapping = coverage_map.covering_tests(repo, "pkg/mod.py", [test_file], "fp")
 
-    assert mapping == {2: ["tests/test_mod.py::test_f|run"]}
+    assert mapping == {1: [], 2: ["tests/test_mod.py::test_f|run"]}
 
 
 def test_file_run_narrows_coverage_recorded_under_a_container_mount_path(
