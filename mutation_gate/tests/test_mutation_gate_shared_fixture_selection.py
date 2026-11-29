@@ -53,9 +53,26 @@ MODULE_FIXTURE = (
 )
 
 
+SET_UP_MODULE = (
+    "from pkg.mod import grow\n\n\n"
+    "def setUpModule():\n"
+    "    global grown\n"
+    "    grown = grow(2)\n\n\n"
+    "def test_a_ignores_the_shared_value():\n"
+    "    pass\n\n\n"
+    "def test_b_checks_the_shared_value():\n"
+    "    assert grown == 3\n"
+)
+UNRELATED = (
+    "from pkg.mod import grow\n\n\n"
+    "def test_unrelated_never_calls_grow():\n"
+    "    assert grow\n"
+)
+
+
 @pytest.mark.parametrize(
-    "shared_setup", [SET_UP_CLASS, CLASS_FIXTURE, MODULE_FIXTURE],
-    ids=["setUpClass", "class-fixture", "module-fixture"],
+    "shared_setup", [SET_UP_CLASS, SET_UP_MODULE, CLASS_FIXTURE, MODULE_FIXTURE],
+    ids=["setUpClass", "setUpModule", "class-fixture", "module-fixture"],
 )
 def test_mutant_reached_only_from_shared_setup_is_killed_by_a_later_test_of_that_scope(
     shared_setup, tmp_path, monkeypatch
@@ -65,6 +82,7 @@ def test_mutant_reached_only_from_shared_setup_is_killed_by_a_later_test_of_that
     (tmp_path / TARGET).write_text("def grow(x):\n    return x + 1\n")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_grow.py").write_text(shared_setup)
+    (tmp_path / "tests" / "test_unrelated.py").write_text(UNRELATED)
     config = Config(
         test_command=f"{PYTHON} -m pytest -q -p no:cacheprovider {{tests}}",
         coverage_command=(
@@ -76,11 +94,20 @@ def test_mutant_reached_only_from_shared_setup_is_killed_by_a_later_test_of_that
     for module in (coverage_map, runner, token):
         monkeypatch.setattr(module, "CACHE_ROOT", tmp_path / "cache")
     monkeypatch.setattr(cli, "_emit", lambda *_: None)
+    selections = []
+    classify = runner.classify
+
+    def recorded_classify(_repo, mutant, selected, *args):
+        selections.append(selected)
+        return classify(_repo, mutant, selected, *args)
+
+    monkeypatch.setattr(runner, "classify", recorded_classify)
 
     blocked, survivors, _ = cli._gate_file(repo, TARGET, {SHARED_LINE}, [])
 
     assert [m.ident for m in survivors] == []
     assert not blocked
+    assert selections == [["tests/test_grow.py"], ["tests/test_grow.py"]]
 
 
 SETUP_TEST = "tests/test_double.py::TestDouble::test_a"
@@ -143,9 +170,12 @@ def test_shared_setup_mutant_killed_only_in_another_file_is_killed_by_the_full_f
 
 
 def test_line_run_by_one_test_and_set_up_by_another_keeps_the_runner_and_widens_the_setup(select):
-    selections, _ = select([f"{SETUP_TEST}|setup", f"{OTHER_FILE_TEST}|run"], killer="nothing")
+    selections, blocked = select(
+        [f"{SETUP_TEST}|setup", f"{OTHER_FILE_TEST}|run"], killer="nothing"
+    )
 
-    assert selections[0] == ["tests/test_double.py", OTHER_FILE_TEST]
+    assert selections == [["tests/test_double.py", OTHER_FILE_TEST], ALL_TESTS]
+    assert blocked
 
 
 def test_shared_setup_survivor_whose_files_are_the_full_set_runs_once(select):
