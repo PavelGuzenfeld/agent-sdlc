@@ -84,7 +84,10 @@ def test_import_only_mutant_killed_only_by_a_test_outside_the_narrow_set_is_stil
 def test_import_only_mutant_nothing_kills_survives_after_the_full_fallback(gate):
     selections, blocked = gate(IMPORT_ONLY_LINE, killer="nothing")
 
-    assert selections[-1] == ["tests/test_double.py", "tests/test_limit.py"]
+    assert selections == [
+        [EXECUTING_TEST],
+        ["tests/test_double.py", "tests/test_limit.py"],
+    ]
     assert blocked
 
 
