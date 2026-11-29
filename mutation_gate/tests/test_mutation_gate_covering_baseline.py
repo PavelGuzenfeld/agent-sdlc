@@ -16,6 +16,8 @@ OTHER_TEST = "tests/test_limit.py::test_limit"
 EXECUTING_TEST = "tests/test_double.py::test_double"
 COVERING_SET = [EXECUTING_TEST, OTHER_TEST]
 ALL_CANDIDATES = ["tests/test_double.py", "tests/test_limit.py"]
+NO_LINES_RECORDED = {f"{EXECUTING_TEST}|run": []}
+IMPORT_ONLY_LINES = {"": [TEST_COVERED_LINE, OTHER_COVERED_LINE]}
 COVERING_SECONDS = 10.0
 FULL_SECONDS = 200.0
 COVERING_TIMEOUT = COVERING_SECONDS * cli.TIMEOUT_FACTOR
@@ -43,19 +45,21 @@ def gate(tmp_path, monkeypatch):
     emitted = []
     monkeypatch.setattr(cli, "_emit", emitted.append)
 
+    recorded = {
+        "contexts": {f"{EXECUTING_TEST}|run": [TEST_COVERED_LINE], f"{OTHER_TEST}|run": [OTHER_COVERED_LINE]}
+    }
+
     def run_capped(*_):
-        _write_coverage_db(
-            tmp_path / ".coverage",
-            str((tmp_path / "mod.py").resolve()),
-            {f"{EXECUTING_TEST}|run": [TEST_COVERED_LINE], f"{OTHER_TEST}|run": [OTHER_COVERED_LINE]},
-        )
+        _write_coverage_db(tmp_path / ".coverage", str((tmp_path / "mod.py").resolve()), recorded["contexts"])
         return runner.PASSED
 
     monkeypatch.setattr(cli.runner, "run_capped", run_capped)
 
     reruns = []
 
-    def run(line, broken_test=None, killer=EXECUTING_TEST, empty_coverage=False):
+    def run(line, broken_test=None, killer=EXECUTING_TEST, empty_coverage=False, contexts=None):
+        if contexts is not None:
+            recorded["contexts"] = contexts
         baselines, classified = [], []
 
         def baseline_green(_repo, selected, _command):
@@ -140,4 +144,13 @@ def test_broken_test_outside_the_covering_set_raises_no_restored_source_error_wi
 def test_restored_source_check_runs_the_full_set_once_the_full_set_baseline_ran(gate):
     gate(NEVER_EXECUTED_LINE, killer="nothing")
 
+    assert gate.reruns == [ALL_CANDIDATES]
+
+
+@pytest.mark.parametrize("contexts", [NO_LINES_RECORDED, IMPORT_ONLY_LINES], ids=["no-lines", "import-only"])
+def test_coverage_with_no_test_context_runs_every_candidate_at_every_stage(gate, contexts):
+    baselines, classified, _ = gate(TEST_COVERED_LINE, killer="tests/test_limit.py", contexts=contexts)
+
+    assert baselines == [ALL_CANDIDATES]
+    assert classified == [(ALL_CANDIDATES, FULL_TIMEOUT)]
     assert gate.reruns == [ALL_CANDIDATES]
