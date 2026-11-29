@@ -4,6 +4,7 @@ too small. A timed-out mutant is scored KILLED, so the gate reported a perfect
 score having measured nothing, and said nothing about it."""
 
 import contextlib
+import dataclasses
 
 import pytest
 
@@ -69,6 +70,8 @@ def gated(tmp_path, monkeypatch):
         config: repo_mod.Config,
         baseline: float,
         cover: dict | Exception | None = None,
+        full_baseline: float | None = None,
+        mutant_lines: list[int] | None = None,
         rel: str = "src/x.py",
     ):
         repo = repo_mod.Repo(root=tmp_path, origin="", remotes=(), config=config)
@@ -86,10 +89,14 @@ def gated(tmp_path, monkeypatch):
         monkeypatch.setattr(cli.coverage_map, "covering_tests", fake_covering_tests)
         monkeypatch.setattr(cli.token, "is_valid", lambda *a: False)
         monkeypatch.setattr(cli.token, "write", lambda *a: None)
-        monkeypatch.setattr(cli.mutants, "generate", lambda *a: [MUTANT] * len(outcomes))
+        found = [dataclasses.replace(MUTANT, line=n) for n in mutant_lines or [1] * len(outcomes)]
+        monkeypatch.setattr(cli.mutants, "generate", lambda *a: found)
 
         def fake_baseline(_repo, tests, _cmd):
-            seen["baseline_tests"] = tests
+            seen.setdefault("baseline_tests", tests)
+            seen.setdefault("baseline_calls", []).append(tests)
+            if full_baseline is not None and tests == ["t.py"]:
+                return full_baseline
             return baseline
 
         monkeypatch.setattr(cli.runner, "baseline_green", fake_baseline)
@@ -99,6 +106,7 @@ def gated(tmp_path, monkeypatch):
 
         def fake_classify(_repo, mutant, tests, _cmd, timeout):
             seen["timeout"] = timeout
+            seen.setdefault("timeouts", []).append(timeout)
             return runner.Result(mutant, remaining.pop(0), tests)
 
         monkeypatch.setattr(cli.runner, "classify", fake_classify)
@@ -264,3 +272,46 @@ def test_a_timeout_entry_without_exactly_a_path_and_a_positive_cap_is_refused(tm
 def test_a_sub_second_timeout_cap_is_accepted_as_positive(tmp_path):
     (tmp_path / repo_mod.CONFIG_NAME).write_text('[[timeout]]\npath = "src/"\nmutant_timeout = 0.5\n')
     assert repo_mod.Config.load(tmp_path).timeout == [repo_mod.PathTimeout("src/", 0.5)]
+
+
+SETUP_COVER = {1: ["u.py::test_x|setup"]}
+
+
+def test_a_fallback_run_gets_a_timeout_derived_from_the_full_candidate_baseline(gated):
+    seen = gated(
+        [runner.SURVIVED, runner.KILLED], repo_mod.Config(), baseline=1.0,
+        cover=SETUP_COVER, full_baseline=100.0, mutant_lines=[1],
+    )
+    assert seen["timeouts"] == [30.0, 600.0]
+
+
+def test_a_configured_cap_also_governs_the_fallback_and_skips_the_full_baseline(gated):
+    seen = gated(
+        [runner.SURVIVED, runner.KILLED], repo_mod.Config(mutant_timeout=5.0), baseline=1.0,
+        cover=SETUP_COVER, full_baseline=100.0, mutant_lines=[1],
+    )
+    assert seen["timeouts"] == [5.0, 5.0]
+    assert seen["baseline_calls"] == [["u.py"]]
+
+
+def test_a_file_where_no_mutant_falls_back_never_measures_the_full_baseline(gated):
+    seen = gated([runner.KILLED], repo_mod.Config(), baseline=1.0, cover=SETUP_COVER, full_baseline=100.0)
+    assert seen["baseline_calls"] == [["u.py"]]
+
+
+def test_the_full_baseline_is_measured_once_for_every_mutant_that_falls_back(gated):
+    seen = gated(
+        [runner.SURVIVED, runner.KILLED, runner.SURVIVED, runner.KILLED], repo_mod.Config(),
+        baseline=1.0, cover=SETUP_COVER, full_baseline=100.0, mutant_lines=[1, 1],
+    )
+    assert seen["baseline_calls"] == [["u.py"], ["t.py"]]
+    assert seen["timeouts"] == [30.0, 600.0, 30.0, 600.0]
+
+
+def test_baseline_is_the_sorted_union_of_every_mutants_first_stage(gated):
+    cover = {1: ["u.py::test_b|run"], 2: ["u.py::test_a|run", "u.py::test_b|run"]}
+    seen = gated(
+        [runner.KILLED, runner.KILLED], repo_mod.Config(), baseline=1.0,
+        cover=cover, mutant_lines=[1, 2],
+    )
+    assert seen["baseline_tests"] == ["u.py::test_a", "u.py::test_b"]

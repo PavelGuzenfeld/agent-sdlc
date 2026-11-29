@@ -130,6 +130,10 @@ def _mutant_stages(m, cover: dict, executed: list[str], all_tests: list[str]) ->
     return [s for i, s in enumerate(stages) if s not in stages[:i]]
 
 
+def _derived_timeout(configured: float | None, baseline: float) -> float:
+    return configured if configured else max(30.0, baseline * TIMEOUT_FACTOR)
+
+
 def _gate_file(
     repo, rel: str, lines: set[int], wvs, on_demand: bool = False
 ) -> tuple[bool, list, list]:
@@ -181,9 +185,21 @@ def _gate_file(
     baseline_tests = sorted({t for stages in stages_by_mutant for t in stages[0]})
     baseline = runner.baseline_green(repo, baseline_tests, lang_cfg.test_command)
     configured = repo.config.mutant_timeout_for(rel)
-    timeout = configured if configured else max(30.0, baseline * TIMEOUT_FACTOR)
+    timeout = _derived_timeout(configured, baseline)
     source = "configured" if configured else "from baseline"
     _emit(f"  {rel}: baseline {baseline:.1f}s, per-mutant timeout {timeout:.0f}s ({source})")
+
+    measured = {tuple(baseline_tests): timeout}
+
+    def timeout_for(selected: list[str]) -> float:
+        key = tuple(selected)
+        if configured:
+            return configured
+        if key not in measured:
+            measured[key] = _derived_timeout(
+                configured, runner.baseline_green(repo, selected, lang_cfg.test_command)
+            )
+        return measured[key]
 
     survivors, blocked, timed_out = [], False, 0
     every = _every_mutant(repo, rel) if any(w.text and w.file == rel for w in wvs) else []
@@ -193,7 +209,7 @@ def _gate_file(
         # Progress on every mutant: a silent run is indistinguishable from a hang.
         _emit(f"  [{index}/{total}] {rel}:{m.line}:{m.column} {m.old} => {m.new}")
         for selected in stages:
-            result = runner.classify(repo, m, selected, lang_cfg.test_command, timeout)
+            result = runner.classify(repo, m, selected, lang_cfg.test_command, timeout_for(selected))
             if result.verdict in (runner.KILLED, runner.KILLED_TIMEOUT):
                 break
         if result.verdict in (runner.KILLED, runner.KILLED_TIMEOUT):
