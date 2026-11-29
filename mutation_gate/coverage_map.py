@@ -295,7 +295,7 @@ def blob_hashes(repo: Repo, paths: list[Path]) -> list[str]:
     return sorted(out.split())
 
 
-_CACHE_VERSION = "2"
+_CACHE_VERSION = "3"
 _COARSEST_MTIME_STEP_S = 2.0
 
 
@@ -318,7 +318,8 @@ class EmptyCoverageError(Exception):
 def covering_tests(
     repo: Repo, target: str, cands: list[Path], fingerprint: str
 ) -> dict[int, list[str]]:
-    """line -> test ids that executed it, cached by the candidate-set fingerprint."""
+    """line -> test ids that executed it, cached by the candidate-set fingerprint.
+    A line run only at import maps to []; a line nothing ran is absent."""
     if not target.endswith(".py"):
         return {}  # coverage.py contexts are the only per-line source there is
     cache = _cache_path(repo, target, fingerprint)
@@ -340,7 +341,7 @@ def covering_tests(
         raise EmptyCoverageError(f"{lang_cfg.coverage_data_file} predates this coverage run")
 
     mapping = _read_contexts(repo, target, lang_cfg.coverage_data_file)
-    if not mapping:
+    if not any(mapping.values()):
         raise EmptyCoverageError(f"no test recorded a line of {target}")
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps({str(k): v for k, v in mapping.items()}))
@@ -395,8 +396,8 @@ def _read_contexts(repo: Repo, target: str, coverage_data_file: str) -> dict[int
         con.close()
     result: dict[int, list[str]] = {}
     for numbits, context in rows:
-        if not context:
-            continue
         for line in _numbits_to_lines(numbits):
-            result.setdefault(line, []).append(context)
+            ids = result.setdefault(line, [])
+            if context:
+                ids.append(context)
     return result

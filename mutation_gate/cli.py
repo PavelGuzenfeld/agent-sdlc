@@ -99,6 +99,10 @@ def _warn_stale_report(repo, staged: bool) -> None:
         _emit(f"mutation-gate: saved adversary report is from an earlier change — {saved}")
 
 
+def _test_ids(contexts: list[str]) -> list[str]:
+    return sorted({t.rsplit("|", 1)[0] for t in contexts})
+
+
 def _gate_file(
     repo, rel: str, lines: set[int], wvs, on_demand: bool = False
 ) -> tuple[bool, list, list]:
@@ -144,6 +148,7 @@ def _gate_file(
         cover = {}
         _emit(f"  {rel}: coverage came back empty ({empty}) — every mutant runs against all candidate tests")
     all_tests = [str(p.relative_to(repo.root)) for p in cands]
+    executed = _test_ids([t for ids in cover.values() for t in ids])
 
     baseline = runner.baseline_green(repo, all_tests, lang_cfg.test_command)
     configured = repo.config.mutant_timeout_for(rel)
@@ -156,11 +161,15 @@ def _gate_file(
     lines = _source_lines(repo, rel) if every else []
     total = len(generated)
     for index, m in enumerate(generated, 1):
-        tests = sorted({t.rsplit("|", 1)[0] for t in cover.get(m.line, [])})
-        selected = all_tests if not tests else tests
+        tests = _test_ids(cover.get(m.line, []))
+        import_only = m.line in cover and not tests
+        stages = [executed, all_tests] if import_only and executed else [tests or all_tests]
         # Progress on every mutant: a silent run is indistinguishable from a hang.
         _emit(f"  [{index}/{total}] {rel}:{m.line}:{m.column} {m.old} => {m.new}")
-        result = runner.classify(repo, m, selected, lang_cfg.test_command, timeout)
+        for selected in stages:
+            result = runner.classify(repo, m, selected, lang_cfg.test_command, timeout)
+            if result.verdict in (runner.KILLED, runner.KILLED_TIMEOUT):
+                break
         if result.verdict in (runner.KILLED, runner.KILLED_TIMEOUT):
             timed_out += result.verdict == runner.KILLED_TIMEOUT
             continue
