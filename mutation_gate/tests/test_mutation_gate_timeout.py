@@ -315,3 +315,13 @@ def test_baseline_is_the_sorted_union_of_every_mutants_first_stage(gated):
         cover=cover, mutant_lines=[1, 2],
     )
     assert seen["baseline_tests"] == ["u.py::test_a", "u.py::test_b"]
+
+
+def test_mutants_with_different_covering_sets_share_one_baseline_when_none_falls_back(gated):
+    cover = {1: ["u.py::test_a|run"], 2: ["u.py::test_b|run"]}
+    seen = gated(
+        [runner.KILLED, runner.KILLED], repo_mod.Config(), baseline=100.0,
+        cover=cover, mutant_lines=[1, 2],
+    )
+    assert seen["baseline_calls"] == [["u.py::test_a", "u.py::test_b"]]
+    assert seen["timeouts"] == [600.0, 600.0]

@@ -189,12 +189,13 @@ def _gate_file(
     source = "configured" if configured else "from baseline"
     _emit(f"  {rel}: baseline {baseline:.1f}s, per-mutant timeout {timeout:.0f}s ({source})")
 
-    measured = {tuple(baseline_tests): timeout}
+    union = set(baseline_tests)
+    measured: dict[tuple[str, ...], float] = {}
 
     def timeout_for(selected: list[str]) -> float:
+        if configured or set(selected) <= union:
+            return timeout
         key = tuple(selected)
-        if configured:
-            return configured
         if key not in measured:
             measured[key] = _derived_timeout(
                 configured, runner.baseline_green(repo, selected, lang_cfg.test_command)
