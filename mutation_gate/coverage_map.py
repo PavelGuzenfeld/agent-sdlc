@@ -214,21 +214,32 @@ def _reaches(project: Path, source: Path, reached: set[Path]) -> bool:
         names and names.search(source.read_text()))
 
 
-def _gdscript_candidates(repo: Repo, target: str) -> list[Path]:
-    """No coverage tool: a test is named after the target or reaches it. A scene
-    attaching the target counts as the target; other hops count against closure_depth."""
+def _gdscript_tests(repo: Repo, target: str, depth: int) -> tuple[list[Path], list[Path]]:
+    """(named after the target, reaching it). A scene attaching the target
+    counts as the target; other hops count against `depth`."""
     tests = _test_files(repo, "gdscript", ".gd")
     project = _godot_project_root(repo, target)
     scenes = sorted(project.rglob("*.tscn"))
     reached = {(repo.root / target).resolve()}
     reached |= {s.resolve() for s in scenes if _resource_paths(project, s) & reached}
     sources = [f for f in sorted(project.rglob("*.gd")) + scenes if f not in tests]
-    for _ in range(max(1, repo.config.closure_depth) - 1):
+    for _ in range(max(1, depth) - 1):
         reached |= {f.resolve() for f in sources if _reaches(project, f, reached)}
     stem = Path(target).stem
-    hits = [t for t in tests
-            if t.stem in (f"{stem}_test", f"test_{stem}") or _reaches(project, t, reached)]
-    return hits or tests
+    return ([t for t in tests if t.stem in (f"{stem}_test", f"test_{stem}")],
+            [t for t in tests if _reaches(project, t, reached)])
+
+
+def _gdscript_candidates(repo: Repo, target: str) -> list[Path]:
+    named, reaching = _gdscript_tests(repo, target, repo.config.closure_depth)
+    tests = _test_files(repo, "gdscript", ".gd")
+    return [t for t in tests if t in named or t in reaching] or tests
+
+
+def gdscript_narrow_tests(repo: Repo, target: str) -> list[Path]:
+    """The tests named after `target`, else the ones reaching it in one hop."""
+    named, direct = _gdscript_tests(repo, target, 1)
+    return named or direct
 
 
 def candidates(repo: Repo, target: str) -> list[Path]:
