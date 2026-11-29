@@ -11,18 +11,20 @@ TARGET = "game/scripts/main.gd"
 NAMED_TEST = "game/test/main_test.gd"
 DISTANT_TEST = "game/test/test_far.gd"
 DIRECT_TEST = "game/test/test_boot.gd"
+NAMED_TEST_PREFIXED = "game/test/test_main.gd"
+EVERYTHING = [NAMED_TEST, DIRECT_TEST, DISTANT_TEST]
 ALL_TESTS = [DIRECT_TEST, DISTANT_TEST]
 NARROW_SECONDS = 10.0
 FULL_SECONDS = 200.0
 
 @pytest.fixture
 def gate(tmp_path, monkeypatch):
-    def build(named):
+    def build(named, named_file, depth):
         tests = {"test_far.gd": 'const Helper = preload("res://scripts/helper.gd")\n',
                  "test_boot.gd": 'const Main = preload("res://scripts/main.gd")\n'}
         if named:
-            tests["main_test.gd"] = "extends GutTest\n"
-        repo, _ = _godot_repo(tmp_path, tests, closure_depth=2)
+            tests[named_file] = "extends GutTest\n"
+        repo, _ = _godot_repo(tmp_path, tests, closure_depth=depth)
         (tmp_path / "game" / "scripts" / "helper.gd").write_text(
             'const Main = preload("res://scripts/main.gd")\n')
         return repo
@@ -34,10 +36,10 @@ def gate(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.waivers, "waived", lambda *_: None)
     monkeypatch.setattr(cli, "_emit", lambda *_: None)
     mutant = Mutant(file=TARGET, line=1, start=0, end=1, old="a", new="b", kind="op")
-    monkeypatch.setattr(cli.mutants, "generate", lambda *_: [mutant])
 
-    def run(named, killer):
+    def run(named, killer, named_file="main_test.gd", depth=2, mutant_count=1):
         baselines, classified, reruns, verdicts = [], [], [], []
+        monkeypatch.setattr(cli.mutants, "generate", lambda *_: [mutant] * mutant_count)
 
         def baseline_green(_repo, selected, _command):
             baselines.append(selected)
@@ -53,7 +55,7 @@ def gate(tmp_path, monkeypatch):
         monkeypatch.setattr(cli.runner, "classify", classify)
         monkeypatch.setattr(cli.runner, "rerun_unmutated",
                             lambda _repo, selected, _command: reruns.append(selected))
-        blocked, _, _ = cli._gate_file(build(named), TARGET, {1}, [])
+        blocked, _, _ = cli._gate_file(build(named, named_file, depth), TARGET, {1}, [])
         return blocked, baselines, classified, reruns
 
     return run
@@ -91,3 +93,34 @@ def test_without_a_named_test_the_narrow_set_is_the_direct_reachers(gate):
 
     assert not blocked
     assert [selected for selected, _ in classified] == [[DIRECT_TEST], ALL_TESTS]
+
+
+def test_test_prefixed_named_file_is_the_narrow_set(gate):
+    _, _, classified, _ = gate(named=True, killer=NAMED_TEST_PREFIXED, named_file="test_main.gd")
+
+    assert classified == [([NAMED_TEST_PREFIXED], cli.TIMEOUT_FACTOR * NARROW_SECONDS)]
+
+
+def test_narrow_set_equal_to_candidates_runs_one_stage(gate):
+    blocked, baselines, classified, reruns = gate(named=False, killer="nothing", depth=1)
+
+    assert blocked
+    assert classified == [([DIRECT_TEST], cli.TIMEOUT_FACTOR * NARROW_SECONDS)]
+    assert baselines == [[DIRECT_TEST]]
+    assert reruns == [[DIRECT_TEST]]
+
+
+def test_full_set_baseline_runs_once_for_many_surviving_mutants(gate):
+    _, baselines, classified, _ = gate(named=True, killer="nothing", mutant_count=3)
+
+    assert baselines == [[NAMED_TEST], EVERYTHING]
+    assert [selected for selected, _ in classified] == [[NAMED_TEST], EVERYTHING] * 3
+    assert {timeout for selected, timeout in classified if selected == EVERYTHING} == {
+        cli.TIMEOUT_FACTOR * FULL_SECONDS}
+
+
+def test_survivor_of_the_narrow_set_runs_all_candidates_and_restores_with_them(gate):
+    _, _, classified, reruns = gate(named=True, killer="nothing")
+
+    assert classified[1] == (EVERYTHING, cli.TIMEOUT_FACTOR * FULL_SECONDS)
+    assert reruns == [EVERYTHING]
