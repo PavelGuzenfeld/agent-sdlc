@@ -37,6 +37,8 @@ reason to choose exact-representable inputs, not a reason to test only the
 that are exact in binary floating point make `<=` versus `<` observable. Every
 boundary you skip is a mutant that will survive.
 
+**Run the tests that name the directory.** Before adding a file to a directory, grep the tests for that directory and run the hits. A test that enumerates a directory stays green until the file lands in it, then fails only in CI.
+
 **No tolerance without a stated reason.** `pytest.approx` and `ASSERT_NEAR` need
 the epsilon justified — a unit, an accumulated-error budget, a spec clause. An
 unexplained tolerance is a hole sized to whatever the implementation happened to
