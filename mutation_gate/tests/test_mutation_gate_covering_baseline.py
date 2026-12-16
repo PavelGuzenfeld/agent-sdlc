@@ -57,7 +57,7 @@ def gate(tmp_path, monkeypatch):
 
     reruns = []
 
-    def run(line, broken_test=None, killer=EXECUTING_TEST, empty_coverage=False, contexts=None):
+    def run(line, broken_test=None, killer=EXECUTING_TEST, empty_coverage=False, contexts=None, mutant_lines=None):
         if contexts is not None:
             recorded["contexts"] = contexts
         baselines, classified = [], []
@@ -82,7 +82,7 @@ def gate(tmp_path, monkeypatch):
                 raise GateError("suite failed on the restored source")
 
         monkeypatch.setattr(cli.runner, "rerun_unmutated", rerun_unmutated)
-        monkeypatch.setattr(cli.mutants, "generate", lambda *_: [_mutant(line)])
+        monkeypatch.setattr(cli.mutants, "generate", lambda *_: [_mutant(m) for m in mutant_lines or [line]])
         if empty_coverage:
             def no_coverage(*_):
                 raise coverage_map.EmptyCoverageError("stale")
@@ -133,6 +133,18 @@ def test_empty_coverage_baselines_every_candidate_and_times_from_it(gate):
     assert baselines == [ALL_CANDIDATES]
     assert classified == [(ALL_CANDIDATES, FULL_TIMEOUT)]
     assert "  mod.py: baseline 200.0s, per-mutant timeout 1200s (from baseline)" in emitted
+
+
+def test_empty_coverage_baselines_once_for_a_file_with_several_mutants(gate):
+    baselines, classified, _ = gate(
+        NEVER_EXECUTED_LINE,
+        killer="nothing",
+        empty_coverage=True,
+        mutant_lines=[TEST_COVERED_LINE, NEVER_EXECUTED_LINE],
+    )
+
+    assert baselines == [ALL_CANDIDATES]
+    assert classified == [(ALL_CANDIDATES, FULL_TIMEOUT), (ALL_CANDIDATES, FULL_TIMEOUT)]
 
 
 def test_broken_test_outside_the_covering_set_raises_no_restored_source_error_without_a_fallback_mutant(gate):
