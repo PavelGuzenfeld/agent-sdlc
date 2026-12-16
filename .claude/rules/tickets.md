@@ -48,6 +48,10 @@ blocks until CI settles, so no turn is spent on a status check: every turn
 re-reads the whole context. Unless the session is ending with the PR open: skip
 the wait and record CI as unwatched in the handoff.
 
+Send non-idempotent creates one per call, never in a parallel batch. After a
+rejected or interrupted create, search the tracker for the summaries before
+creating again: one of the batch may already have gone through.
+
 ## Follow-ups
 
 A follow-up starts from `/done`, a kata worker, any agent mid-task, or the
