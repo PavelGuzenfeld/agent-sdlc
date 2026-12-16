@@ -31,6 +31,12 @@ for doc in done grill; do
     grep -q 'Ref: <branch-or-tag>@<sha>' "$dir/commands/$doc.md" \
         || fail "commands/$doc.md does not file tickets with a Ref line"
 done
+for rule in rules/tickets.md .claude/rules/tickets.md; do
+    tr '\n' ' ' < "$dir/$rule" | grep -q 'After a rejected or interrupted create, search the tracker for the summaries before creating again' \
+        || fail "$rule does not require a tracker search after a rejected create"
+    tr '\n' ' ' < "$dir/$rule" | grep -q 'non-idempotent creates one per call' \
+        || fail "$rule does not send non-idempotent creates one per call"
+done
 
 scratch=$(mktemp -d)
 mkdir "$scratch/bin"
