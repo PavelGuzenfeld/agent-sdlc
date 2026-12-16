@@ -10,6 +10,7 @@ What runs without you asking, and the scripts behind it.
  agent runs a Bash command ----> PreToolUse: git-guardrail.sh  (can deny)
                            ----> PreToolUse: mutation_gate.host_exec  (can deny or rewrite)
                            ----> PreToolUse: bare-rm-guard.sh  (can deny)
+                           ----> PreToolUse: model-attribution-guard.sh  (can deny)
 
  git commit
    |-- pre-commit stage ----> rules-check, mutation-gate, no-new-docs
@@ -28,6 +29,7 @@ What runs without you asking, and the scripts behind it.
 | `PreToolUse` (Bash) | `git-guardrail.sh` | `hooks/hooks.json` |
 | `PreToolUse` (Bash) | `mutation_gate.host_exec` | `hooks/hooks.json` |
 | `PreToolUse` (Bash) | `bare-rm-guard.sh` | `hooks/hooks.json` |
+| `PreToolUse` (Bash) | `model-attribution-guard.sh` | `hooks/hooks.json` |
 | `Stop` | `say-hook.sh` | `hooks/hooks.json` |
 | `Stop` | `mutation-gate-hook.sh` | `hooks/hooks.json` |
 | `Stop` | `codex-review-hook.sh` | `hooks/hooks.json` |
@@ -153,6 +155,7 @@ pre-commit install --hook-type commit-msg
 | `session-preflight.sh` | SessionStart hook: warns on a full disk or a root-owned file in a worktree |
 | `git-guardrail.sh` | The PreToolUse hook above |
 | `bare-rm-guard.sh` | PreToolUse hook: denies a bare `rm`, `cp` or `mv` |
+| `model-attribution-guard.sh` | PreToolUse hook: denies a model co-author trailer or a Generated with line in `git commit` and `gh pr create\|edit\|comment` |
 | `mutation-gate-hook.sh` | Stop hook: finds the repo root from the hook payload, runs the gate if opted in |
 | `codex-review-hook.sh`, `codex-review-prompt.md` | Stop hook: the codex review that blocks only on reproduced regressions |
 | `mutation-gate` | Runs the gate from this checkout without `pip install` |
