@@ -128,3 +128,14 @@ def test_baseline_fails_when_only_a_late_chunk_is_not_green(tmp_path, baseline_v
     baseline_verdicts(runner.PASSED, runner.PASSED, runner.FAILED)
     with pytest.raises(runner.GateError):
         runner.baseline_green(_repo(tmp_path), FILES, "pre {tests}")
+
+
+def test_every_path_runs_exactly_once_across_the_chunks(tmp_path):
+    paths = [f"tests/{'d' * 200}/test_file_{n:05d}.py" for n in range(1500)]
+    runner._run_tests(_repo(tmp_path), paths, "echo {tests} >> args.txt")
+    ran = (tmp_path / "args.txt").read_text().split()
+    assert sorted(ran) == sorted(paths)
+
+
+def test_the_default_budget_leaves_room_under_the_single_argument_limit():
+    assert runner._COMMAND_LENGTH_BUDGET < SINGLE_ARGUMENT_LIMIT
