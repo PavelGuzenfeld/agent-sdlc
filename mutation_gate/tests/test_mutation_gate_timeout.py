@@ -299,3 +299,25 @@ def test_the_longest_matching_baseline_path_wins_whatever_the_listed_order(gated
     config = repo_mod.Config(timeout=entries[::order])
     seen = gated([runner.KILLED], config, baseline=1.0, rel="src/slow/gen.py")
     assert seen["baseline_cap"] == (1800.0,)
+
+
+def test_a_path_with_only_a_mutant_cap_does_not_shadow_a_shorter_path_baseline_cap(gated, tmp_path):
+    (tmp_path / repo_mod.CONFIG_NAME).write_text(
+        "baseline_timeout = 700.0\n"
+        "[[timeout]]\npath = \"src/\"\nbaseline_timeout = 1200.0\n"
+        "[[timeout]]\npath = \"src/slow/\"\nmutant_timeout = 900.0\n"
+    )
+    config = repo_mod.Config.load(tmp_path)
+    seen = gated([runner.KILLED], config, baseline=1.0, rel="src/slow/gen.py")
+    assert seen["baseline_cap"] == (1200.0,)
+
+
+def test_the_longest_matching_path_wins_even_when_a_shorter_path_has_the_larger_baseline_cap(gated, tmp_path):
+    (tmp_path / repo_mod.CONFIG_NAME).write_text(
+        "baseline_timeout = 700.0\n"
+        "[[timeout]]\npath = \"src/\"\nbaseline_timeout = 1200.0\n"
+        "[[timeout]]\npath = \"src/slow/\"\nbaseline_timeout = 400.0\n"
+    )
+    config = repo_mod.Config.load(tmp_path)
+    seen = gated([runner.KILLED], config, baseline=1.0, rel="src/slow/gen.py")
+    assert seen["baseline_cap"] == (400.0,)
