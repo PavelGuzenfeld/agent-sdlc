@@ -41,7 +41,7 @@ def gate(tmp_path, monkeypatch):
         baselines, classified, reruns, verdicts = [], [], [], []
         monkeypatch.setattr(cli.mutants, "generate", lambda *_: [mutant] * mutant_count)
 
-        def baseline_green(_repo, selected, _command):
+        def baseline_green(_repo, selected, _command, _timeout):
             baselines.append(selected)
             return FULL_SECONDS if len(selected) > 1 else NARROW_SECONDS
 
@@ -54,7 +54,7 @@ def gate(tmp_path, monkeypatch):
         monkeypatch.setattr(cli.runner, "baseline_green", baseline_green)
         monkeypatch.setattr(cli.runner, "classify", classify)
         monkeypatch.setattr(cli.runner, "rerun_unmutated",
-                            lambda _repo, selected, _command: reruns.append(selected))
+                            lambda _repo, selected, _command, _timeout: reruns.append(selected))
         blocked, _, _ = cli._gate_file(build(named, named_file, depth), TARGET, {1}, [])
         return blocked, baselines, classified, reruns
 

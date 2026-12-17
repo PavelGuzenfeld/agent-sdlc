@@ -62,7 +62,7 @@ def gate(tmp_path, monkeypatch):
             recorded["contexts"] = contexts
         baselines, classified = [], []
 
-        def baseline_green(_repo, selected, _command):
+        def baseline_green(_repo, selected, _command, _timeout):
             baselines.append(selected)
             if broken_test and selected == ALL_CANDIDATES:
                 raise GateError(f"baseline suite failed unmutated: {broken_test}")
@@ -76,7 +76,7 @@ def gate(tmp_path, monkeypatch):
         monkeypatch.setattr(cli.runner, "baseline_green", baseline_green)
         monkeypatch.setattr(cli.runner, "classify", classify)
 
-        def rerun_unmutated(_repo, selected, _command):
+        def rerun_unmutated(_repo, selected, _command, _timeout):
             reruns.append(selected)
             if broken_test and selected == ALL_CANDIDATES:
                 raise GateError("suite failed on the restored source")

@@ -122,7 +122,7 @@ def _shared_setup_tests(contexts: list[str]) -> list[str]:
 def _baseline_timeout(repo, rel: str, tests: list[str], test_command: str, label: str) -> float:
     """Proves `tests` green unmutated, so a mutant run over any subset of them
     cannot be killed by a failure the baseline never saw."""
-    baseline = runner.baseline_green(repo, tests, test_command)
+    baseline = runner.baseline_green(repo, tests, test_command, repo.config.baseline_timeout_for(rel))
     configured = repo.config.mutant_timeout_for(rel)
     timeout = configured if configured else max(30.0, baseline * TIMEOUT_FACTOR)
     source = "configured" if configured else "from baseline"
@@ -227,7 +227,9 @@ def _gate_file(
             continue
         survivors.append(m)
         blocked = True
-    runner.rerun_unmutated(repo, proven_green, lang_cfg.test_command)
+    runner.rerun_unmutated(
+        repo, proven_green, lang_cfg.test_command, repo.config.baseline_timeout_for(rel)
+    )
     if timed_out:
         # Otherwise the score reads as a clean sweep and says nothing about what
         # produced it: a suite that hangs and a build that is merely slow time
