@@ -17,7 +17,7 @@ Gather → report → close.
 state, and one blocker — the failing check by name, the change request, a merge
 conflict, or "none". A PR is *green* when every check passed on its head sha and
 nothing blocks it; any other PR is *red* or *pending*, and a red one names its
-failing check.
+failing check. When the gate config sets `tracker = "jira"`, read the ticket behind each open PR from Jira through the Atlassian MCP, and report the Jira key with each PR; every Jira call passes `fields` or `responseFields`.
 
 **Lanes.** `git worktree list` for this repo, and the background lanes still
 running, each with its last progress line. A worktree with no live lane says so.
