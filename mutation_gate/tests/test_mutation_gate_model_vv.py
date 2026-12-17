@@ -533,3 +533,24 @@ def test_a_github_or_malformed_model_spec_under_the_jira_tracker_is_refused(tmp_
            f'tracker = "jira"\njira_project = "KEY"\nmodel_paths = ["filters/"]\nmodel_spec = "{spec}"\n')
     with pytest.raises(GateError, match="jira:KEY-N"):
         Config.load(tmp_path)
+
+
+def test_jira_transition_and_followup_type_overrides_load(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml",
+           'tracker = "jira"\njira_project = "KEY"\n'
+           'jira_done_transition = "Closed"\njira_followup_type = "Bug"\n')
+    cfg = Config.load(tmp_path)
+    assert (cfg.jira_done_transition, cfg.jira_followup_type) == ("Closed", "Bug")
+
+
+def test_an_explicit_github_tracker_loads_with_an_issue_spec(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml",
+           'tracker = "github"\nmodel_paths = ["filters/"]\nmodel_spec = "issue:24"\n')
+    assert Config.load(tmp_path).tracker == "github"
+
+
+@pytest.mark.parametrize("tracker", ["", "GitHub", "Jira"])
+def test_a_tracker_other_than_the_two_lowercase_names_is_refused(tmp_path, tracker):
+    _write(tmp_path, ".mutation-gate.toml", f'tracker = "{tracker}"\n')
+    with pytest.raises(GateError, match='tracker must be "github" or "jira"'):
+        Config.load(tmp_path)
