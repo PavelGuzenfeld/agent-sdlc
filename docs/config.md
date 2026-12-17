@@ -64,6 +64,7 @@ test_command = "npm --prefix web run test"
 | `jira_project` | `""` | Jira project key. Required when `tracker = "jira"`; ignored under `"github"`. |
 | `jira_done_transition` | `"Done"` | Transition that closes a Jira issue. Must be non-empty under `tracker = "jira"`; ignored under `"github"`. |
 | `jira_followup_type` | `"Task"` | Issue type for a Jira follow-up. Must be non-empty under `tracker = "jira"`; ignored under `"github"`. |
+| `jira_spec_command` | `""` | Command template for fetching a `jira:KEY-N` model spec: `{key}` is replaced by the issue key, the command runs without a shell and prints the issue body on stdout. Required when `model_spec` is a `jira:` key; the gate reads no Jira credentials. The body is cached, and the cache is used when the command fails. |
 | `model_test_paths` | `[]` | Test paths that must cite an `MS-n` spec line. |
 | `model_exclude` | `[]` | `[[model_exclude]]` entries, each a `path` and a `reason`: a keyword-probe hit (two distinct keywords, or wrap with pi) outside `model_paths` that isn't model code. |
 | `golden` | `[]` | `[[golden]]` entries, each a `source` and an `artifact`: a generated F/Q artefact and the SymPy source its hash is checked against. |
