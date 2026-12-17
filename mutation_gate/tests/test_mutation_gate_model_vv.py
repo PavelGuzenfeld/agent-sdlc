@@ -482,3 +482,75 @@ def test_probe_finding_names_every_distinct_keyword_it_saw(tmp_path):
     _write(tmp_path, "scripts/noise.py", "sigma = 1.0\ndt = 0.1\n")
     [finding] = model_vv.check(repo, {"scripts/noise.py": {1}}, [], staged=False)
     assert "dt, sigma" in finding.detail
+
+
+JIRA_CONFIG = (
+    'tracker = "jira"\njira_project = "KEY"\n'
+    'model_paths = ["filters/"]\nmodel_spec = "jira:KEY-12"\n'
+)
+
+
+def test_jira_tracker_config_with_a_jira_model_spec_loads(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml", JIRA_CONFIG)
+    cfg = Config.load(tmp_path)
+    assert (cfg.tracker, cfg.jira_project, cfg.model_spec) == ("jira", "KEY", "jira:KEY-12")
+    assert cfg.jira_followup_type == "Task"
+
+
+def test_a_config_with_no_tracker_key_defaults_to_github(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml", 'model_paths = ["filters/"]\nmodel_spec = "issue:24"\n')
+    assert Config.load(tmp_path).tracker == "github"
+
+
+def test_an_unknown_tracker_is_refused(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml", 'tracker = "linear"\n')
+    with pytest.raises(GateError, match="tracker"):
+        Config.load(tmp_path)
+
+
+def test_jira_tracker_without_jira_project_is_refused(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml", 'tracker = "jira"\n')
+    with pytest.raises(GateError, match="jira_project"):
+        Config.load(tmp_path)
+
+
+@pytest.mark.parametrize("key", ["jira_done_transition", "jira_followup_type"])
+def test_an_empty_jira_string_key_is_refused(tmp_path, key):
+    _write(tmp_path, ".mutation-gate.toml", f'tracker = "jira"\njira_project = "KEY"\n{key} = ""\n')
+    with pytest.raises(GateError, match=key):
+        Config.load(tmp_path)
+
+
+def test_a_jira_model_spec_under_the_github_tracker_is_refused(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml", 'model_paths = ["filters/"]\nmodel_spec = "jira:KEY-12"\n')
+    with pytest.raises(GateError, match="issue:N"):
+        Config.load(tmp_path)
+
+
+@pytest.mark.parametrize("spec", ["issue:24", "jira:key-12", "jira:KEY-", "jira:1KEY-2", "jira:KEY-12x"])
+def test_a_github_or_malformed_model_spec_under_the_jira_tracker_is_refused(tmp_path, spec):
+    _write(tmp_path, ".mutation-gate.toml",
+           f'tracker = "jira"\njira_project = "KEY"\nmodel_paths = ["filters/"]\nmodel_spec = "{spec}"\n')
+    with pytest.raises(GateError, match="jira:KEY-N"):
+        Config.load(tmp_path)
+
+
+def test_jira_transition_and_followup_type_overrides_load(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml",
+           'tracker = "jira"\njira_project = "KEY"\n'
+           'jira_done_transition = "Closed"\njira_followup_type = "Bug"\n')
+    cfg = Config.load(tmp_path)
+    assert (cfg.jira_done_transition, cfg.jira_followup_type) == ("Closed", "Bug")
+
+
+def test_an_explicit_github_tracker_loads_with_an_issue_spec(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml",
+           'tracker = "github"\nmodel_paths = ["filters/"]\nmodel_spec = "issue:24"\n')
+    assert Config.load(tmp_path).tracker == "github"
+
+
+@pytest.mark.parametrize("tracker", ["", "GitHub", "Jira"])
+def test_a_tracker_other_than_the_two_lowercase_names_is_refused(tmp_path, tracker):
+    _write(tmp_path, ".mutation-gate.toml", f'tracker = "{tracker}"\n')
+    with pytest.raises(GateError, match='tracker must be "github" or "jira"'):
+        Config.load(tmp_path)

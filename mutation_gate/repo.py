@@ -17,6 +17,8 @@ OWN_NAMESPACES_ENV = "MUTATION_GATE_OWN_NAMESPACES"
 FORK_REMOTE_NAMES = ("upstream", "fork")
 
 CONFIG_NAME = ".mutation-gate.toml"
+TRACKERS = ("github", "jira")
+JIRA_SPEC = re.compile(r"jira:[A-Z][A-Z0-9]*-[0-9]+")
 WAIVERS_NAME = ".mutation-gate-waivers.toml"
 
 # Outside every work tree and keyed by Repo.key: backups, tokens and the
@@ -190,6 +192,10 @@ class Config:
     # as exclude_paths. Tests under model_test_paths must cite a spec line.
     model_paths: list[str] = field(default_factory=list)
     model_spec: str = "docs/model-spec.md"
+    tracker: str = "github"
+    jira_project: str = ""
+    jira_done_transition: str = "Done"
+    jira_followup_type: str = "Task"
     model_test_paths: list[str] = field(default_factory=list)
     model_exclude: list[ModelExclude] = field(default_factory=list)
     golden: list[Golden] = field(default_factory=list)
@@ -259,11 +265,7 @@ class Config:
             )
         cfg = cls(**raw, languages=languages, model_exclude=model_exclude, golden=golden,
                   doc_allow=doc_allow, timeout=timeout)
-        if cfg.model_paths and not cfg.model_spec.startswith("issue:"):
-            raise GateError(
-                f'{CONFIG_NAME}: model_spec must be "issue:N" naming a pinned issue once '
-                "model_paths is set; a file path, including the default, is refused"
-            )
+        _check_tracker(cfg)
         return cfg
 
     def mutant_timeout_for(self, rel: str) -> float | None:
@@ -294,6 +296,29 @@ class Config:
 def own_namespaces(config: Config) -> tuple[str, ...]:
     from_env = tuple(ns for ns in os.environ.get(OWN_NAMESPACES_ENV, "").split(":") if ns)
     return from_env or tuple(config.own_namespaces)
+
+
+def _check_tracker(cfg: Config) -> None:
+    if cfg.tracker not in TRACKERS:
+        raise GateError(f'{CONFIG_NAME}: tracker must be "github" or "jira", got {cfg.tracker!r}')
+    if cfg.tracker == "jira":
+        if not cfg.jira_project:
+            raise GateError(f'{CONFIG_NAME}: tracker = "jira" needs jira_project')
+        for key in ("jira_done_transition", "jira_followup_type"):
+            if not getattr(cfg, key).strip():
+                raise GateError(f"{CONFIG_NAME}: {key} must be a non-empty string")
+    if not cfg.model_paths:
+        return
+    if cfg.tracker == "jira" and not JIRA_SPEC.fullmatch(cfg.model_spec):
+        raise GateError(
+            f'{CONFIG_NAME}: model_spec must be "jira:KEY-N" naming a pinned issue once '
+            'model_paths is set under tracker = "jira"'
+        )
+    if cfg.tracker == "github" and not cfg.model_spec.startswith("issue:"):
+        raise GateError(
+            f'{CONFIG_NAME}: model_spec must be "issue:N" naming a pinned issue once '
+            "model_paths is set; a file path, including the default, is refused"
+        )
 
 
 def _load_model_exclude(raw: list) -> list[ModelExclude]:
