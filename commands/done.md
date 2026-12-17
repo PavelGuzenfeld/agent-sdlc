@@ -158,6 +158,8 @@ anything blocked with the reason, and — one line per checkpointed agent — it
 worktree, SHA and next step. An open PR whose CI went unwatched gets a `CI unwatched` line
 with the PR number. Anything that outlives this thread of work is an issue, not
 a line here — reference those by number and do not restate them.
+Rewrite this lane's block to open items only: drop every line whose issue is closed
+or whose work is merged, then add this session's lines.
 
 The `MEMORY.md` pointer is one lane-neutral line naming the file as the rolling per-lane
 handoff, never any lane's state: a lane adds it only when missing and never rewrites it.

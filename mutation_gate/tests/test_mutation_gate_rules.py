@@ -592,3 +592,12 @@ def test_done_scans_follow_ups_against_the_global_list_when_the_repo_names_none(
     done = " ".join((Path(__file__).parents[2] / "commands" / "done.md").read_text().split())
     assert "otherwise at `~/.claude/rules/public-surface.md`" in done
     assert "Neither present: block filing, name the missing file" in done
+
+
+def test_done_rewrites_the_lane_block_to_open_items_only():
+    """Intent: #558."""
+    done = " ".join((Path(__file__).parents[2] / "commands" / "done.md").read_text().split())
+    assert (
+        "Rewrite this lane's block to open items only: drop every line whose issue is closed "
+        "or whose work is merged, then add this session's lines."
+    ) in done
