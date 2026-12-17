@@ -12,12 +12,12 @@ for rule in "$dir/rules/tickets.md" "$dir/.claude/rules/tickets.md"; do
 Atlassian MCP
 `fields` or `responseFields`
 `Jira: [KEY-123](<url>)` in place of `Closes #N`
-`model-<name>`
+`model:<name>`, the same as GitHub.
 `assignee = currentUser()`
 `<KEY-123>-<slug>`
 `jira_done_transition`
 `jira_followup_type`
-no `model-*` label
+no `model:*` label
 explicitly unassigned
 JQL title search
 `- [ ] #N`
