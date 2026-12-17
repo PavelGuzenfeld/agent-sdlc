@@ -13,6 +13,7 @@ import hashlib
 import os
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -24,6 +25,7 @@ from .repo import CONFIG_NAME, GateError, Repo, git
 
 SPEC_PATH = "docs/model-spec.md"
 ISSUE_PREFIX = "issue:"
+JIRA_PREFIX = "jira:"
 SPEC_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?\*{0,2}MS-(\d+)\*{0,2}[.:)]?\s")
 CITATION_RE = re.compile(r"\bMS-(\d+)\b")
 INTENT_TAGS = ("(needs intent)", "(reconstructed)")
@@ -88,24 +90,41 @@ def _issue_cache(repo: Repo, number: str) -> Path:
     return base / f"spec-{slug}-issue-{number}.md"
 
 
+def fetch_jira_body(repo: Repo, key: str) -> str | None:
+    argv = [part.replace("{key}", key) for part in shlex.split(repo.config.jira_spec_command)]
+    try:
+        proc = subprocess.run(argv, cwd=repo.root, capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def _jira_cache(repo: Repo, key: str) -> Path:
+    return _issue_cache(repo, f"jira-{key}")
+
+
 def spec_text(repo: Repo) -> str | None:
     """The spec as text, or None when a file source is absent. An issue source is
-    fetched through gh and cached; offline it falls back to the cache and refuses
-    when there is none, because a spec the gate cannot read is not a spec."""
+    fetched through gh, or through jira_spec_command for jira:KEY-N, and cached;
+    offline it falls back to the cache and refuses when there is none, because a
+    spec the gate cannot read is not a spec."""
     source = spec_source(repo)
-    if not source.startswith(ISSUE_PREFIX):
+    if source.startswith(JIRA_PREFIX):
+        key = source[len(JIRA_PREFIX):]
+        cache, body, fetcher = _jira_cache(repo, key), fetch_jira_body(repo, key), "jira_spec_command"
+    elif source.startswith(ISSUE_PREFIX):
+        number = source[len(ISSUE_PREFIX):]
+        cache, body, fetcher = _issue_cache(repo, number), fetch_issue_body(repo, number), "gh"
+    else:
         path = repo.root / source
         return path.read_text(errors="ignore") if path.exists() else None
-    number = source[len(ISSUE_PREFIX):]
-    cache = _issue_cache(repo, number)
-    body = fetch_issue_body(repo, number)
     if body is not None:
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(body)
         return body
     if cache.exists():
         return cache.read_text()
-    raise GateError(f"cannot read model spec {source}: gh failed and no cached copy exists")
+    raise GateError(f"cannot read model spec {source}: {fetcher} failed and no cached copy exists")
 
 
 def load_spec(repo: Repo) -> dict[int, str] | None:

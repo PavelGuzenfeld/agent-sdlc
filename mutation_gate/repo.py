@@ -196,6 +196,7 @@ class Config:
     jira_project: str = ""
     jira_done_transition: str = "Done"
     jira_followup_type: str = "Task"
+    jira_spec_command: str = ""
     model_test_paths: list[str] = field(default_factory=list)
     model_exclude: list[ModelExclude] = field(default_factory=list)
     golden: list[Golden] = field(default_factory=list)
@@ -307,6 +308,11 @@ def _check_tracker(cfg: Config) -> None:
         for key in ("jira_done_transition", "jira_followup_type"):
             if not getattr(cfg, key).strip():
                 raise GateError(f"{CONFIG_NAME}: {key} must be a non-empty string")
+        if JIRA_SPEC.fullmatch(cfg.model_spec) and not cfg.jira_spec_command.strip():
+            raise GateError(
+                f"{CONFIG_NAME}: model_spec {cfg.model_spec!r} needs jira_spec_command, "
+                "a command taking {key} that prints the issue body"
+            )
     if not cfg.model_paths:
         return
     if cfg.tracker == "jira" and not JIRA_SPEC.fullmatch(cfg.model_spec):

@@ -488,10 +488,11 @@ JIRA_CONFIG = (
     'tracker = "jira"\njira_project = "KEY"\n'
     'model_paths = ["filters/"]\nmodel_spec = "jira:KEY-12"\n'
 )
+JIRA_SPEC_COMMAND = 'jira_spec_command = "jira-get {key}"\n'
 
 
 def test_jira_tracker_config_with_a_jira_model_spec_loads(tmp_path):
-    _write(tmp_path, ".mutation-gate.toml", JIRA_CONFIG)
+    _write(tmp_path, ".mutation-gate.toml", JIRA_CONFIG + JIRA_SPEC_COMMAND)
     cfg = Config.load(tmp_path)
     assert (cfg.tracker, cfg.jira_project, cfg.model_spec) == ("jira", "KEY", "jira:KEY-12")
     assert cfg.jira_followup_type == "Task"
@@ -554,3 +555,53 @@ def test_a_tracker_other_than_the_two_lowercase_names_is_refused(tmp_path, track
     _write(tmp_path, ".mutation-gate.toml", f'tracker = "{tracker}"\n')
     with pytest.raises(GateError, match='tracker must be "github" or "jira"'):
         Config.load(tmp_path)
+
+
+def _jira_repo(tmp_path: Path, monkeypatch, script: str) -> Repo:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    tool = tmp_path / "bin" / "jira-spec"
+    _write(tmp_path, "bin/jira-spec", f"#!/bin/sh\n{script}")
+    tool.chmod(0o755)
+    return _repo(tmp_path, tracker="jira", jira_project="KEY", model_paths=["filters/"],
+                 model_spec="jira:KEY-12", jira_spec_command=f"{tool} --issue {{key}}")
+
+
+def test_jira_spec_is_the_command_output_for_the_key_and_is_cached(tmp_path, monkeypatch):
+    repo = _jira_repo(tmp_path, monkeypatch, 'printf -- "- MS-3: body of $2\\n"\n')
+    assert model_vv.load_spec(repo) == {3: "- MS-3: body of KEY-12"}
+    cached = model_vv._jira_cache(repo, "KEY-12")
+    assert cached.read_text() == "- MS-3: body of KEY-12\n"
+    assert cached != model_vv._jira_cache(repo, "KEY-13")
+
+
+def test_jira_spec_falls_back_to_the_cache_when_the_command_fails(tmp_path, monkeypatch):
+    repo = _jira_repo(tmp_path, monkeypatch, "exit 1\n")
+    cache = model_vv._jira_cache(repo, "KEY-12")
+    cache.parent.mkdir(parents=True)
+    cache.write_text("- MS-4: cached\n")
+    assert model_vv.load_spec(repo) == {4: "- MS-4: cached"}
+
+
+def test_jira_spec_with_a_failing_command_and_no_cache_is_refused(tmp_path, monkeypatch):
+    repo = _jira_repo(tmp_path, monkeypatch, "exit 1\n")
+    with pytest.raises(GateError, match="jira:KEY-12"):
+        model_vv.spec_text(repo)
+
+
+def test_jira_spec_key_is_never_passed_through_a_shell(tmp_path, monkeypatch):
+    repo = _jira_repo(tmp_path, monkeypatch, 'printf -- "- MS-3: $#\\n"\n')
+    repo.config.jira_spec_command += " ; echo injected"
+    assert model_vv.spec_text(repo) == "- MS-3: 5\n"
+
+
+def test_jira_spec_under_the_jira_tracker_without_a_command_is_refused(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml", JIRA_CONFIG)
+    with pytest.raises(GateError, match="jira_spec_command"):
+        Config.load(tmp_path)
+
+
+def test_jira_spec_command_loads_and_is_not_needed_without_a_jira_spec(tmp_path):
+    _write(tmp_path, ".mutation-gate.toml", JIRA_CONFIG + JIRA_SPEC_COMMAND)
+    assert Config.load(tmp_path).jira_spec_command == "jira-get {key}"
+    _write(tmp_path, ".mutation-gate.toml", 'tracker = "jira"\njira_project = "KEY"\n')
+    assert Config.load(tmp_path).jira_spec_command == ""
