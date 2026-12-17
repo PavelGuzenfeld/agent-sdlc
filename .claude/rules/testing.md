@@ -12,7 +12,8 @@ documented as deliberate policy.
 
 `mutation-gate` runs from a pre-commit hook and from the Stop hook. Whichever
 runs first satisfies the other. Never `--no-verify`, never `--no-adversary`
-outside debugging the pack itself.
+outside debugging the pack itself. In this repo the gate is the repo's own
+`bin/mutation-gate` from the tree, not the installed plugin's.
 
 A surviving mutant blocks. Two ways forward, no third:
 
