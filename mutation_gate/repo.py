@@ -162,7 +162,8 @@ class Golden:
 @dataclass(frozen=True)
 class PathTimeout:
     path: str
-    mutant_timeout: float
+    mutant_timeout: float | None = None
+    baseline_timeout: float | None = None
 
 
 @dataclass
@@ -266,10 +267,16 @@ class Config:
         return cfg
 
     def mutant_timeout_for(self, rel: str) -> float | None:
-        matching = [t for t in self.timeout if rel.startswith(t.path)]
+        matching = [t for t in self.timeout if t.mutant_timeout is not None and rel.startswith(t.path)]
         if not matching:
             return self.mutant_timeout
         return max(matching, key=lambda t: len(t.path)).mutant_timeout
+
+    def baseline_timeout_for(self, rel: str) -> float:
+        matching = [t for t in self.timeout if t.baseline_timeout is not None and rel.startswith(t.path)]
+        if not matching:
+            return self.baseline_timeout
+        return max(matching, key=lambda t: len(t.path)).baseline_timeout
 
     def test_prefixes(self) -> set[str]:
         paths = set(self.test_paths)
@@ -325,16 +332,18 @@ def _load_golden(raw: list) -> list[Golden]:
 
 
 def _load_timeout(raw: list) -> list[PathTimeout]:
+    keys = ("mutant_timeout", "baseline_timeout")
     out: list[PathTimeout] = []
     for entry in raw:
-        cap = entry.get("mutant_timeout")
-        if (set(entry) != {"path", "mutant_timeout"} or isinstance(cap, bool)
-                or not isinstance(cap, (int, float)) or cap <= 0):
+        caps = {k: entry[k] for k in keys if k in entry}
+        if ("path" not in entry or not caps or set(entry) - {"path", *keys}
+                or any(isinstance(c, bool) or not isinstance(c, (int, float)) or c <= 0
+                       for c in caps.values())):
             raise GateError(
-                f"{CONFIG_NAME}: every [[timeout]] needs exactly `path` and a positive "
-                "`mutant_timeout` in seconds"
+                f"{CONFIG_NAME}: every [[timeout]] needs a `path` and a positive "
+                "`mutant_timeout` and/or `baseline_timeout` in seconds"
             )
-        out.append(PathTimeout(path=entry["path"], mutant_timeout=float(cap)))
+        out.append(PathTimeout(path=entry["path"], **{k: float(c) for k, c in caps.items()}))
     return out
 
 

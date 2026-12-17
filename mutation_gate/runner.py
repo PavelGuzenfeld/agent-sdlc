@@ -379,13 +379,15 @@ def _baseline_outcome(repo: Repo, command: str, timeout: float | None) -> str:
     return PASSED
 
 
-def baseline_green(repo: Repo, tests: list[str], test_command: str) -> float:
+def baseline_green(
+    repo: Repo, tests: list[str], test_command: str, timeout: float | None = None
+) -> float:
     """Seconds the unmutated suite takes. Refuses rather than reporting, because
     a baseline that is not green makes every later verdict a fabrication."""
     start = time.monotonic()
     verdict = PASSED
     for command in _test_commands(test_command, tests):
-        verdict = _baseline_outcome(repo, command, repo.config.baseline_timeout)
+        verdict = _baseline_outcome(repo, command, timeout or repo.config.baseline_timeout)
         if verdict != PASSED:
             break
     if verdict == NO_PASS_MARKER:
@@ -411,10 +413,12 @@ def baseline_green(repo: Repo, tests: list[str], test_command: str) -> float:
     return time.monotonic() - start
 
 
-def rerun_unmutated(repo: Repo, tests: list[str], test_command: str) -> None:
+def rerun_unmutated(
+    repo: Repo, tests: list[str], test_command: str, timeout: float | None = None
+) -> None:
     """Once after the last mutant: restoring the source leaves behind whatever the
     suite built from the final mutant, and the next language's baseline loads it (#449)."""
-    verdict = _run_tests(repo, tests, test_command, repo.config.baseline_timeout)
+    verdict = _run_tests(repo, tests, test_command, timeout or repo.config.baseline_timeout)
     if verdict != PASSED:
         raise GateError(
             f"suite {verdict} on the restored source; build output may still hold a mutant"

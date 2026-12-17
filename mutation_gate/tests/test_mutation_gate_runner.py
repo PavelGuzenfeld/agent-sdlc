@@ -167,3 +167,27 @@ def test_several_injected_ids_each_reach_the_mutant_run_as_their_own_word(tmp_pa
 def test_a_suite_that_fails_on_the_restored_source_refuses_the_run(tmp_path):
     with pytest.raises(runner.GateError, match="suite failed on the restored source"):
         runner.rerun_unmutated(_repo(tmp_path), [], "false")
+
+
+def _slow_repo(tmp_path):
+    return repo_mod.Repo(
+        root=tmp_path, origin="", remotes=(), config=repo_mod.Config(baseline_timeout=0.5)
+    )
+
+
+@pytest.mark.parametrize("run", [runner.baseline_green, runner.rerun_unmutated])
+def test_an_explicit_cap_replaces_the_global_baseline_timeout(tmp_path, run):
+    run(_slow_repo(tmp_path), [], "sleep 1", 10.0)
+
+
+@pytest.mark.parametrize("run", [runner.baseline_green, runner.rerun_unmutated])
+def test_without_an_explicit_cap_the_global_baseline_timeout_applies(tmp_path, run):
+    with pytest.raises(runner.GateError, match="timed out"):
+        run(_slow_repo(tmp_path), [], "sleep 2")
+
+
+@pytest.mark.parametrize("run", [runner.baseline_green, runner.rerun_unmutated])
+def test_a_small_explicit_cap_still_times_out_under_a_large_global_one(tmp_path, run):
+    repo = repo_mod.Repo(root=tmp_path, origin="", remotes=(), config=repo_mod.Config())
+    with pytest.raises(runner.GateError, match="timed out"):
+        run(repo, [], "sleep 2", 0.5)

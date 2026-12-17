@@ -344,7 +344,7 @@ def covering_tests(
     cmd = lang_cfg.coverage_command.format(file=_cov_scope(target), tests=rels)
     # Same suite plus instrumentation, so the baseline cap is the honest bound.
     run_start = time.time()
-    verdict = runner.run_capped(repo, cmd, repo.config.baseline_timeout)
+    verdict = runner.run_capped(repo, cmd, repo.config.baseline_timeout_for(target))
     if verdict in (runner.FAILED, runner.ABORTED, runner.TIMED_OUT):
         raise EmptyCoverageError(f"the coverage run {verdict}")
     data_file = repo.root / lang_cfg.coverage_data_file

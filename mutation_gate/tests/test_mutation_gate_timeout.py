@@ -87,7 +87,11 @@ def gated(tmp_path, monkeypatch):
         monkeypatch.setattr(cli.token, "is_valid", lambda *a: False)
         monkeypatch.setattr(cli.token, "write", lambda *a: None)
         monkeypatch.setattr(cli.mutants, "generate", lambda *a: [MUTANT] * len(outcomes))
-        monkeypatch.setattr(cli.runner, "baseline_green", lambda *a: baseline)
+        def fake_baseline_green(*args):
+            seen["baseline_cap"] = args[3:]
+            return baseline
+
+        monkeypatch.setattr(cli.runner, "baseline_green", fake_baseline_green)
         monkeypatch.setattr(cli.runner, "rerun_unmutated", lambda *a: None)
         monkeypatch.setattr(cli.waivers, "waived", lambda *a: None)
         remaining = list(outcomes)
@@ -231,3 +235,67 @@ def test_a_timeout_entry_without_exactly_a_path_and_a_positive_cap_is_refused(tm
 def test_a_sub_second_timeout_cap_is_accepted_as_positive(tmp_path):
     (tmp_path / repo_mod.CONFIG_NAME).write_text('[[timeout]]\npath = "src/"\nmutant_timeout = 0.5\n')
     assert repo_mod.Config.load(tmp_path).timeout == [repo_mod.PathTimeout("src/", 0.5)]
+
+
+SLOW_BASELINE_CONFIG = (
+    "baseline_timeout = 700.0\n"
+    "[[timeout]]\npath = \"src/\"\nbaseline_timeout = 1200.0\n"
+    "[[timeout]]\npath = \"src/slow/\"\nbaseline_timeout = 1800.0\n"
+)
+
+
+@pytest.mark.parametrize("rel,cap", [
+    ("src/slow/gen.py", 1800.0),
+    ("src/mid.py", 1200.0),
+    ("lib/other.py", 700.0),
+])
+def test_the_longest_matching_path_sets_the_baseline_cap_and_others_keep_the_global_one(
+    gated, tmp_path, rel, cap
+):
+    (tmp_path / repo_mod.CONFIG_NAME).write_text(SLOW_BASELINE_CONFIG)
+    config = repo_mod.Config.load(tmp_path)
+    seen = gated([runner.KILLED], config, baseline=1.0, rel=rel)
+    assert seen["baseline_cap"] == (cap,)
+
+
+def test_a_path_that_sets_only_a_baseline_cap_leaves_the_mutant_cap_to_the_global_one(gated, tmp_path):
+    (tmp_path / repo_mod.CONFIG_NAME).write_text(
+        "mutant_timeout = 20.0\n[[timeout]]\npath = \"src/\"\nbaseline_timeout = 1200.0\n"
+    )
+    config = repo_mod.Config.load(tmp_path)
+    seen = gated([runner.KILLED], config, baseline=1.0)
+    assert seen["timeout"] == 20.0
+
+
+def test_a_path_that_sets_only_a_mutant_cap_leaves_the_baseline_cap_to_the_global_one(gated, tmp_path):
+    (tmp_path / repo_mod.CONFIG_NAME).write_text("baseline_timeout = 700.0\n" + SLOW_PATH_CONFIG)
+    config = repo_mod.Config.load(tmp_path)
+    seen = gated([runner.KILLED], config, baseline=1.0, rel="src/golden/gen.py")
+    assert seen["baseline_cap"] == (700.0,)
+
+
+def test_a_path_with_a_mutant_cap_and_a_baseline_cap_sets_both(tmp_path):
+    (tmp_path / repo_mod.CONFIG_NAME).write_text(
+        '[[timeout]]\npath = "src/"\nmutant_timeout = 60.0\nbaseline_timeout = 1200.0\n'
+    )
+    assert repo_mod.Config.load(tmp_path).timeout == [repo_mod.PathTimeout("src/", 60.0, 1200.0)]
+
+
+@pytest.mark.parametrize("value", ["0", "true", '"60"'])
+def test_a_baseline_cap_that_is_not_a_positive_number_is_refused(tmp_path, value):
+    (tmp_path / repo_mod.CONFIG_NAME).write_text(
+        f'[[timeout]]\npath = "src/"\nbaseline_timeout = {value}\n'
+    )
+    with pytest.raises(repo_mod.GateError, match=r"\[\[timeout\]\]"):
+        repo_mod.Config.load(tmp_path)
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_the_longest_matching_baseline_path_wins_whatever_the_listed_order(gated, order):
+    entries = [
+        repo_mod.PathTimeout("src/", baseline_timeout=1200.0),
+        repo_mod.PathTimeout("src/slow/", baseline_timeout=1800.0),
+    ]
+    config = repo_mod.Config(timeout=entries[::order])
+    seen = gated([runner.KILLED], config, baseline=1.0, rel="src/slow/gen.py")
+    assert seen["baseline_cap"] == (1800.0,)
