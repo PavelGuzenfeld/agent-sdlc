@@ -14,6 +14,11 @@ else
     exit 0
 fi
 
+files=$(printf '%s' "$joined" | grep -Eo -- '(^|[[:space:]])(--body-file|--file|-F)[= ][^[:space:];&|)]+' | sed -E 's/^[[:space:]]*(--body-file|--file|-F)[= ]//' | tr -d "\"'" || true)
+for file in $files; do
+    [ -f "$file" ] && joined="$joined $(tr '\n' ' ' < "$file")"
+done
+
 pattern='co-authored-by:[^<]*(claude|anthropic|gpt|openai|codex|copilot|gemini)|generated with'
 printf '%s' "$joined" | grep -Eiq -- "$pattern" || exit 0
 
