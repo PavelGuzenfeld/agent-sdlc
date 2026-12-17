@@ -31,6 +31,9 @@ When the ticket lives in an external tracker, the PR title leads with its key
 is followed by closing its linked issues by hand and moving the ticket to its
 merged state.
 
+A decision record lists its step tickets as `- [ ] #N`; each step
+links back to the record and names the step it depends on.
+
 When the gate config sets `tracker = "jira"`, access goes through the
 Atlassian MCP and every call passes `fields` or `responseFields`. The PR body
 carries `Jira: [KEY-123](<url>)` in place of `Closes #N`. The label is
@@ -76,6 +79,9 @@ Every follow-up carries `follow-up` and exactly one category: `correctness`,
 with nothing broken — a deferred scope, an added `TODO`/`FIXME`, a waiver, a
 parked idea. `bug` never goes on a follow-up; it stays the outside-reporter
 form's label.
+
+A follow-up links to its source ticket, and the source ticket gets a comment
+listing its follow-ups. On Jira these links are issue links.
 
 The filer proposes `size:tiny` when the ticket is tiny: its evidence names
 one location, it leaves no design choice open, and it needs no new file,

@@ -20,6 +20,12 @@ Atlassian MCP
 no `model-*` label
 explicitly unassigned
 JQL title search
+`- [ ] #N`
+links back to the record
+names the step it depends on
+links to its source ticket
+listing its follow-ups
+On Jira these links are issue links
 STATEMENTS
 done
 echo "all cases passed"
