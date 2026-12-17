@@ -53,6 +53,7 @@ CAPTURED_OUTPUT_RE = re.compile(
 NO_PASS_MARKER = "exited 0 without reporting a pass"
 BASELINE_COLLECTION_FAILED = "failed to collect"
 
+_COMMAND_LENGTH_BUDGET = 100_000
 _COLLECTION_FAILURE_EXIT_CODE = 2
 _COLLECTION_FAILURE_SUBSTRING = "error collecting"
 _COLLECTION_FAILURE_INTERRUPTED_RE = re.compile(
@@ -312,7 +313,31 @@ def _run_tests(
     """Verdict within `timeout`. Timing out is not-green: a mutant can make the
     suite hang — `break` to `continue`, or a divide that never settles — and a
     hung gate is worse than a wrong verdict."""
-    return run_capped(repo, test_command.format(tests=shlex.join(tests)), timeout)
+    for command in _test_commands(test_command, tests):
+        verdict = run_capped(repo, command, timeout)
+        if verdict != PASSED:
+            return verdict
+    return PASSED
+
+
+def _test_commands(test_command: str, tests: list[str]) -> list[str]:
+    """One command per slice of `tests` that fits the kernel's 128 KB single-argument
+    limit. Past it, node ids collapse to their files, then the files are chunked."""
+    command = test_command.format(tests=shlex.join(tests))
+    if len(command) <= _COMMAND_LENGTH_BUDGET:
+        return [command]
+    files = list(dict.fromkeys(test.split("::")[0] for test in tests))
+    budget = _COMMAND_LENGTH_BUDGET - len(test_command.format(tests=""))
+    commands, chunk, length = [], [], 0
+    for path in files:
+        cost = len(shlex.quote(path)) + 1
+        if chunk and length + cost > budget:
+            commands.append(test_command.format(tests=shlex.join(chunk)))
+            chunk, length = [], 0
+        chunk.append(path)
+        length += cost
+    commands.append(test_command.format(tests=shlex.join(chunk)))
+    return commands
 
 
 def _looks_like_collection_failure(returncode: int, output: bytes) -> bool:
@@ -358,8 +383,11 @@ def baseline_green(repo: Repo, tests: list[str], test_command: str) -> float:
     """Seconds the unmutated suite takes. Refuses rather than reporting, because
     a baseline that is not green makes every later verdict a fabrication."""
     start = time.monotonic()
-    command = test_command.format(tests=shlex.join(tests))
-    verdict = _baseline_outcome(repo, command, repo.config.baseline_timeout)
+    verdict = PASSED
+    for command in _test_commands(test_command, tests):
+        verdict = _baseline_outcome(repo, command, repo.config.baseline_timeout)
+        if verdict != PASSED:
+            break
     if verdict == NO_PASS_MARKER:
         raise GateError(
             f"baseline exited 0 but printed no pass_pattern "
