@@ -276,10 +276,14 @@ class Config:
         return max(matching, key=lambda t: len(t.path)).mutant_timeout
 
     def baseline_timeout_for(self, rel: str) -> float:
-        matching = [t for t in self.timeout if t.baseline_timeout is not None and rel.startswith(t.path)]
+        matching = [
+            (len(t.path), t.baseline_timeout)
+            for t in self.timeout
+            if t.baseline_timeout is not None and rel.startswith(t.path)
+        ]
         if not matching:
             return self.baseline_timeout
-        return max(matching, key=lambda t: len(t.path)).baseline_timeout
+        return max(matching, key=lambda entry: entry[0])[1]
 
     def test_prefixes(self) -> set[str]:
         paths = set(self.test_paths)
