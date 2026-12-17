@@ -129,6 +129,24 @@ its step 5 files the agent's candidates — and move to the next ticket or
 batch. That tail follows one PR's own merge, not a session interrupt, and
 must never reach into another lane's live agents.
 
+## Jira
+
+When `tracker = "jira"` in the gate config, everything above holds except the
+following. Access goes through the Atlassian MCP, and every call passes
+`fields` or `responseFields`.
+
+- Queue: a JQL search, never a `gh issue list`, over `project = <jira_project>`,
+  `labels = model-<name>`, `assignee = currentUser()` and
+  `statusCategory != Done`. A ticket without the label or the assignee was never
+  in it. `/kata <KEY-123>` runs one ticket.
+- Label: `model:<name>` maps to `model-<name>`; kata never adds a `model-*`
+  label at dispatch, and `sdlc-bootstrap` has no Jira labels to create.
+- Branch and worktree are named `<KEY-123>-<slug>`.
+- PR title `KEY-123: <title>`, and the body carries `Jira: [KEY-123](<url>)` in
+  place of `Closes #N`. The ticket gets the PR URL the moment the PR opens.
+- The merge closes nothing: after merge kata applies `jira_done_transition`;
+  a missing transition is reported and the run stops, never guessed.
+
 ## Acceptance
 
 Every ticket below is assigned to `@me` unless it says otherwise.
