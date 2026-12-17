@@ -97,6 +97,7 @@ Route by the remote the commit landed on; no remote, or not a repo, means print 
 candidates and file nothing. Drop any the handoff already references, and any whose
 title matches an open issue — one `gh issue list --state open --limit 1000` per target repo. The
 handoff block is rewritten each run, so only that match catches a repeat from last week.
+On Jira the duplicate check is a JQL title search on the project instead.
 
 One gate, five candidates maximum across all repos — a checkpointed agent's reported
 candidates count against the same five, not a pool of their own — rows reading
@@ -133,6 +134,8 @@ a file and file with `gh issue create --body-file <path>`, never an inline `--bo
 backticks, `$`, `*` and `!` break under zsh quoting and globbing. Pass the labels
 `rules/tickets.md`'s Follow-ups section requires on the same call.
 
+On Jira the follow-up is created in the same project with `jira_followup_type`, the labels `rules/tickets.md` requires, assignee explicitly unassigned, one create per call. On either tracker, link each follow-up to its source ticket and comment on the source ticket listing its follow-ups.
+
 Nothing qualifying prints nothing. Anything here failing — auth, network, API — prints
 the drafts and continues; the commit and the SHA report never depend on this step.
 
@@ -141,7 +144,7 @@ the drafts and continues; the commit and the SHA report never depend on this ste
 Kata's post-merge tail skips this step outright.
 
 Skip this step entirely when every commit this session landed, main's and every
-checkpointed agent's, is on a branch whose PR carries `Closes #N` — the ticket already
+checkpointed agent's, is on a branch whose PR carries `Closes #N` or the Jira link line `Jira: [KEY-123](<url>)` — the ticket already
 holds the state. An agent branch with no PR open yet fails that test on its own, so a
 live checkpoint almost always forces this step even when main's commit alone would have
 skipped it. Delete this lane's stale block from `project_current_work.md`.
