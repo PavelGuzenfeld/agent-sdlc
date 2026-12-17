@@ -117,8 +117,8 @@ reason = "REPLACE ME — why no test can or should kill this"
 ## Model paths
 
 - Declare model code in `model_paths`; the gate never infers it.
-- Name the spec issue with `model_spec = "issue:N"`. A file path is refused
-  once `model_paths` is set.
+- Name the spec issue with `model_spec = "issue:N"` (`"jira:KEY-N"` under
+  `tracker = "jira"`). A file path is refused once `model_paths` is set.
 - A model test touched by the diff must cite a live `MS-n` line in its
   docstring:
 
