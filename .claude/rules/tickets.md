@@ -31,6 +31,20 @@ When the ticket lives in an external tracker, the PR title leads with its key
 is followed by closing its linked issues by hand and moving the ticket to its
 merged state.
 
+When the gate config sets `tracker = "jira"`, access goes through the
+Atlassian MCP and every call passes `fields` or `responseFields`. The PR body
+carries `Jira: [KEY-123](<url>)` in place of `Closes #N`. The label is
+`model-<name>`, and kata maps `model:<name>` to it. The queue is a JQL search
+on the project, that label, `assignee = currentUser()` and a status category
+that is not Done. Branches and worktrees are named `<KEY-123>-<slug>`. After
+merge kata applies `jira_done_transition`; a missing transition is reported,
+never guessed.
+
+On Jira a follow-up is filed in the same project with type
+`jira_followup_type`, labels `follow-up` plus one category, no `model-*` label,
+and the assignee explicitly unassigned. A JQL title search runs before each
+create, and creates go one per call.
+
 In tracker text — ticket bodies, comments, PR bodies — every ticket key, issue,
 PR, commit and branch is written as a link to it. A bare key or SHA counts as
 unwritten; a code block renders no links, so a tree of references is a nested
