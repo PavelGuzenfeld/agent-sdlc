@@ -1198,8 +1198,12 @@ def test_a_gdscript_baseline_after_a_building_cpp_gate_loads_the_restored_build_
 
 
 
-def _block_without_covering_tests(tmp_path, monkeypatch, capsys, rel, config):
+def _block_without_covering_tests(
+    tmp_path, monkeypatch, capsys, rel, config, waivers_toml="", exit_code=1
+):
+    (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / rel).write_text("x = 1\n")
+    (tmp_path / ".mutation-gate-waivers.toml").write_text(waivers_toml)
     repo = Repo(root=tmp_path, origin="", remotes=(), config=config)
     monkeypatch.setattr(cli, "discover", lambda cwd=None: repo)
     monkeypatch.setattr(cli, "skip_reason", lambda repo: None)
@@ -1208,7 +1212,7 @@ def _block_without_covering_tests(tmp_path, monkeypatch, capsys, rel, config):
     monkeypatch.setattr(cli.mutants, "require_ast_grep", lambda: None)
     monkeypatch.setattr(cli.model_vv, "git", _not_a_git_repo)
     monkeypatch.setattr(cli.coverage_map, "candidates", lambda repo, rel: [])
-    assert cli.main(["--staged", "--no-adversary"]) == 1
+    assert cli.main(["--staged", "--no-adversary"]) == exit_code
     return capsys.readouterr().err.splitlines()
 
 
@@ -1280,3 +1284,28 @@ def test_staged_gated_files_refuses_with_exit_two_when_the_diff_cannot_be_read(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "git diff failed" in captured.err
+
+
+GLOB_WAIVER = '[[waiver]]\nfile = "bin/*.py"\nuncovered = true\nreason = "scripts"\n'
+
+
+@pytest.mark.parametrize(
+    "rel,waiver_file,exit_code",
+    [
+        ("bin/guard.py", "bin/*.py", 0),
+        ("bin/sub/guard.py", "bin/*.py", 0),
+        ("bin/guard.py", "bin/guard.py", 0),
+        ("bin/guard.py", "tools/*.py", 1),
+        ("lib/guard.py", "bin/*.py", 1),
+    ],
+)
+def test_uncovered_waiver_file_may_be_a_glob_where_star_crosses_directories(
+    tmp_path, monkeypatch, capsys, rel, waiver_file, exit_code
+):
+    monkeypatch.setattr(cli.token, "CACHE_ROOT", tmp_path / "cache")
+    toml = GLOB_WAIVER.replace("bin/*.py", waiver_file)
+    lines = _block_without_covering_tests(
+        tmp_path, monkeypatch, capsys, rel, Config(), toml, exit_code
+    )
+    blocked = f"  {rel}: BLOCKED — no covering tests" in lines
+    assert blocked is (exit_code == 1)

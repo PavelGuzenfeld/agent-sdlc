@@ -105,6 +105,8 @@ new = """age > 18"""
 reason = "REPLACE ME — why no test can or should kill this"
 ```
 
+- An `uncovered = true` waiver's `file` may be a glob: `*` matches any
+  characters including `/`, so `bin/*.sh` also covers `bin/sub/x.sh`.
 - An optional `text = """..."""` key holds the mutated line's text. The waiver
   then still covers its mutant when lines above move. If the same mutation
   repeats on identical lines, `line` (and `column`) must still match.
