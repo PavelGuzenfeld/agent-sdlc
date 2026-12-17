@@ -37,14 +37,14 @@ links back to the record and names the step it depends on.
 When the gate config sets `tracker = "jira"`, access goes through the
 Atlassian MCP and every call passes `fields` or `responseFields`. The PR body
 carries `Jira: [KEY-123](<url>)` in place of `Closes #N`. The label is
-`model-<name>`, and kata maps `model:<name>` to it. The queue is a JQL search
+`model:<name>`, the same as GitHub. The queue is a JQL search
 on the project, that label, `assignee = currentUser()` and a status category
 that is not Done. Branches and worktrees are named `<KEY-123>-<slug>`. After
 merge kata applies `jira_done_transition`; a missing transition is reported,
 never guessed.
 
 On Jira a follow-up is filed in the same project with type
-`jira_followup_type`, labels `follow-up` plus one category, no `model-*` label,
+`jira_followup_type`, labels `follow-up` plus one category, no `model:*` label,
 and the assignee explicitly unassigned. A JQL title search runs before each
 create, and creates go one per call.
 

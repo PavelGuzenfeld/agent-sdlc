@@ -136,10 +136,10 @@ following. Access goes through the Atlassian MCP, and every call passes
 `fields` or `responseFields`.
 
 - Queue: a JQL search, never a `gh issue list`, over `project = <jira_project>`,
-  `labels = model-<name>`, `assignee = currentUser()` and
+  `labels = "model:<name>"`, `assignee = currentUser()` and
   `statusCategory != Done`. A ticket without the label or the assignee was never
   in it. `/kata <KEY-123>` runs one ticket.
-- Label: `model:<name>` maps to `model-<name>`; kata never adds a `model-*`
+- Label: `model:<name>`, the same as GitHub; kata never adds a `model:*`
   label at dispatch, and `sdlc-bootstrap` has no Jira labels to create.
 - Branch and worktree are named `<KEY-123>-<slug>`.
 - PR title `KEY-123: <title>`, and the body carries `Jira: [KEY-123](<url>)` in

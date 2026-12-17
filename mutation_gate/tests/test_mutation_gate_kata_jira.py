@@ -19,7 +19,7 @@ def _kata() -> str:
         'When `tracker = "jira"`',
         "JQL search",
         "`project = <jira_project>`",
-        "`labels = model-<name>`",
+        "`labels = \"model:<name>\"`",
         "`assignee = currentUser()`",
         "`statusCategory != Done`",
         "every call passes `fields`",
@@ -29,12 +29,12 @@ def test_jira_queue_is_a_jql_search_with_fields(statement):
     assert statement in _kata()
 
 
-def test_jira_label_maps_model_colon_name_to_model_dash_name():
-    assert "`model:<name>` maps to `model-<name>`" in _kata()
+def test_jira_label_is_model_colon_name_with_no_mapping():
+    assert "Label: `model:<name>`, the same as GitHub;" in _kata()
 
 
 def test_jira_dispatch_never_adds_a_model_label():
-    assert "kata never adds a `model-*` label at dispatch" in _kata()
+    assert "kata never adds a `model:*` label at dispatch, and `sdlc-bootstrap` has no Jira labels to create" in _kata()
 
 
 def test_jira_branch_and_worktree_are_named_key_then_slug():
