@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import tomllib
+from fnmatch import fnmatchcase
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -128,7 +129,7 @@ def stale(
 
 
 def uncovered_waived(waivers: list[Waiver], file: str) -> Waiver | None:
-    return next((w for w in waivers if w.uncovered and w.file == file), None)
+    return next((w for w in waivers if w.uncovered and fnmatchcase(file, w.file)), None)
 
 
 def finding_waived(
