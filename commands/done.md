@@ -152,7 +152,7 @@ skipped it. Delete this lane's stale block from `project_current_work.md`.
 `project_current_work.md` in this project's memory directory is one rolling file, never
 a per-session note — accumulating stopping points is the failure this design exists to
 avoid. Concurrent sessions in every repo share it, so it holds one block per lane, headed
-`<repo>@<branch>`. Read it again just before writing and edit only this lane's block, with
+`<repo>@<branch>`. Read it again just before writing and edit only this lane's block and the stale ones below, with
 Edit, never Write: a whole-file write drops a block another session wrote since your
 read. Edit fails because the file changed: read it again and redo the edit.
 
@@ -163,6 +163,8 @@ with the PR number. Anything that outlives this thread of work is an issue, not
 a line here — reference those by number and do not restate them.
 Rewrite this lane's block to open items only: drop every line whose issue is closed
 or whose work is merged, then add this session's lines.
+Also delete any other lane's block whose branch is merged into the default branch or
+exists neither locally nor on the remote; leave every other lane's block untouched.
 
 The `MEMORY.md` pointer is one lane-neutral line naming the file as the rolling per-lane
 handoff, never any lane's state: a lane adds it only when missing and never rewrites it.
