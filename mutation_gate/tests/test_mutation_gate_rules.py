@@ -626,3 +626,34 @@ def test_tickets_rule_puts_a_relations_block_on_every_new_ticket_and_pr():
     assert "Associated tickets are listed only when the text already mentions them." in normalized
     assert "sits next to `Closes #N` and repeats its ticket's parent and dependencies" in normalized
     assert "GitHub `addSubIssue` and `addBlockedBy`, Jira issue links" in normalized
+
+
+def test_tickets_rule_keeps_a_follow_up_out_of_its_sources_children_and_leaves_earlier_bodies_alone():
+    """Intent: #613 (decisions 17-18 of #611)."""
+    normalized = " ".join((rules.RULES_DIR / "tickets.md").read_text().split())
+    assert "A follow-up is not a child of its source ticket: it keeps the source link and the source comment, never `addSubIssue`." in normalized
+    assert "The reverse side of a relation, children and blocks, filed after a ticket is carried by the native relation; earlier bodies are not edited, except the decision record's step list." in normalized
+
+
+def test_grill_plan_makes_steps_sub_issues_of_the_record_and_points_at_the_relations_rule():
+    """Intent: #613 (decision 16 of #611)."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "grill.md").read_text().split())
+    assert "Relations follow the Relations paragraph of `rules/tickets.md`." in normalized
+    assert "Each step is a sub-issue of the record and a step's dependency is its blocked-by, set natively on GitHub or Jira" in normalized
+    assert "parent field" in normalized and "\"Blocks\"" in normalized
+    assert "a missing link type is reported, never guessed" in normalized
+
+
+def test_kata_copies_the_pr_relations_line_from_the_ticket_body_outside_the_sentence_limit():
+    """Intent: #613 (decision 16 of #611)."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
+    assert "a relations line copied from the ticket body per `rules/tickets.md`, which does not count against the three sentences" in normalized
+    assert "the worker does not read linked issues" in normalized
+    assert "Relations: the issue's parent field, and the \"Blocks\" link type for blocked-by; a missing link type is reported, never guessed." in normalized
+
+
+def test_pr_template_has_a_relations_line_under_closes():
+    """Intent: #613 (decision 12 of #611)."""
+    lines = (Path(__file__).parents[2] / ".github" / "pull_request_template.md").read_text().splitlines()
+    assert lines[0] == "Closes #N"
+    assert lines[1].startswith("Parent: ")

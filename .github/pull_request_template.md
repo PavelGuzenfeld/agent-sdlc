@@ -1,4 +1,6 @@
 Closes #N
+Parent: #N
+Blocked by: #N
 
 What changed, three plain sentences at most:
 

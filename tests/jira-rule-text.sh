@@ -26,6 +26,9 @@ names the step it depends on
 links to its source ticket
 listing its follow-ups
 On Jira these links are issue links
+through the issue's parent field
+the link type named "Blocks"
+missing link type is reported, never guessed
 STATEMENTS
 done
 echo "all cases passed"

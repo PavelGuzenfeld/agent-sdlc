@@ -69,7 +69,10 @@ needs. The agent:
    gated commit. A waiver is fine only when it is an equivalence waiver proved
    by rebuild-and-diff — any other waiver stops the agent the same way.
 4. Pushes, then opens one PR with `--assignee @me`, a `Closes #N` line per
-   ticket still in it, at most three plain sentences on what changed, and a
+   ticket still in it, a relations line copied from the ticket body per
+   `rules/tickets.md`, which does not count against the three sentences (the
+   worker does not read linked issues), at most three plain sentences on what
+   changed, and a
    Human-testing section when the change is user-observable. No how-it-works
    paragraph. The body also carries a Verification block of four filled lines:
    `Built:` each image the diff touches or whose context it changes; `Tests:`
@@ -146,6 +149,8 @@ following. Access goes through the Atlassian MCP, and every call passes
   place of `Closes #N`. The ticket gets the PR URL the moment the PR opens.
 - The merge closes nothing: after merge kata applies `jira_done_transition`;
   a missing transition is reported and the run stops, never guessed.
+- Relations: the issue's parent field, and the "Blocks" link type for
+  blocked-by; a missing link type is reported, never guessed.
 
 ## Acceptance
 

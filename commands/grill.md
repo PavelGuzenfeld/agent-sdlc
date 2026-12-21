@@ -91,4 +91,8 @@ Draft the material in the scratchpad first. Then, in the repo's own tracker:
   labels exist; if creation is refused, file without the label and say so.
 - Once the steps are filed, edit the decision record to list the steps as
   `- [ ] #N`, each written as a link.
+- Relations follow the Relations paragraph of `rules/tickets.md`. Each step is
+  a sub-issue of the record and a step's dependency is its blocked-by, set
+  natively on GitHub or Jira. On Jira that is the parent field and the "Blocks"
+  link type; a missing link type is reported, never guessed.
 - Print the numbers of every issue filed.
