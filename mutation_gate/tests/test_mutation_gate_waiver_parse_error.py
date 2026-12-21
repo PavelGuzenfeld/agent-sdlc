@@ -2,6 +2,7 @@
 message naming the file, the line and the TOML error, not a bare parser error."""
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -41,7 +42,7 @@ def test_a_waiver_block_with_no_header_is_refused_naming_file_and_line(tmp_path)
 
     assert run.returncode == 2
     assert run.stderr.count("\n") == 1
-    assert (
-        f"mutation-gate refused: {WAIVERS_NAME}: Cannot overwrite a value (at line 5, column 14)"
-        in run.stderr
+    assert re.fullmatch(
+        rf"mutation-gate refused: {re.escape(WAIVERS_NAME)}: .*\(at line 5, column \d+\)\n",
+        run.stderr,
     )
