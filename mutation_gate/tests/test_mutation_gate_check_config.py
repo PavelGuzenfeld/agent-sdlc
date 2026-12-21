@@ -1,0 +1,47 @@
+"""Intent: #607 — `mutation-gate check-config` prints `test_command` rendered
+with an example `{tests}` value, and a single-brace `${VAR}` exits non-zero
+naming `test_command` and the doubled-brace fix, instead of failing later
+inside a gate run."""
+
+from pathlib import Path
+
+import pytest
+
+from mutation_gate import check_config, cli
+from mutation_gate.repo import Config, GateError, Repo
+
+
+def _check(monkeypatch, tmp_path: Path, test_command: str) -> int:
+    repo = Repo(root=tmp_path, origin="", remotes=(), config=Config(test_command=test_command))
+    monkeypatch.setattr(check_config, "discover", lambda: repo)
+    return cli.main(["check-config"])
+
+
+def test_valid_test_command_prints_rendered_with_example_tests(monkeypatch, tmp_path, capsys):
+    assert _check(monkeypatch, tmp_path, "pytest -q {tests} -k ${{VAR}}") == 0
+    assert capsys.readouterr().out == "pytest -q tests/test_example.py -k ${VAR}\n"
+
+
+def test_single_brace_env_var_exits_nonzero_naming_test_command_and_doubled_braces(
+    monkeypatch, tmp_path, capsys
+):
+    assert _check(monkeypatch, tmp_path, "pytest ${VAR} {tests}") == 2
+    err = capsys.readouterr().err
+    assert "test_command" in err
+    assert "${{VAR}}" in err
+
+
+def test_help_flag_is_parsed_by_the_check_config_subcommand(capsys):
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["check-config", "--help"])
+    assert stop.value.code == 0
+    assert "usage: mutation-gate check-config" in capsys.readouterr().out
+
+
+def test_outside_a_git_repository_check_config_refuses_with_exit_two(monkeypatch, capsys):
+    def not_a_repository():
+        raise GateError("fatal: not a git repository")
+
+    monkeypatch.setattr(check_config, "discover", not_a_repository)
+    assert cli.main(["check-config"]) == 2
+    assert "mutation-gate check-config refused: fatal: not a git repository" in capsys.readouterr().err
