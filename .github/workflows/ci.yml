@@ -60,6 +60,7 @@ jobs:
           tar -xzf "$build/gdscript.tgz" -C "$build"
           cc -shared -fPIC -I "$build/package/src" "$build/package/src/parser.c" "$build/package/src/scanner.c" -o "$dest"
       - run: pytest -q mutation_gate/tests
+      - run: git config --global --add safe.directory "$PWD" && mutation-gate check-config
 
   install:
     runs-on: ubuntu-latest
