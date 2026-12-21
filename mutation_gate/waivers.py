@@ -87,7 +87,10 @@ def load(repo: Repo) -> list[Waiver]:
     if not path.exists():
         return []
     with path.open("rb") as fh:
-        raw = tomllib.load(fh)
+        try:
+            raw = tomllib.load(fh)
+        except tomllib.TOMLDecodeError as exc:
+            raise ValueError(f"{WAIVERS_NAME}: {exc}") from exc
     out = []
     for entry in raw.get("waiver", []):
         if not entry.get("reason"):
