@@ -15,6 +15,10 @@ runs first satisfies the other. Never `--no-verify`, never `--no-adversary`
 outside debugging the pack itself. In this repo the gate is the repo's own
 `bin/mutation-gate` from the tree, not the installed plugin's.
 
+`core.hooksPath=/dev/null` is for `rebase` only, never `commit` or `push`:
+replayed commits already passed the gate, and push is the last check before a
+bad rebase reaches CI.
+
 A surviving mutant blocks. Two ways forward, no third:
 
 - write the test that kills it — **from the intent, not from the code**, or

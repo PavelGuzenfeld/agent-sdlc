@@ -657,3 +657,18 @@ def test_pr_template_has_a_relations_line_under_closes():
     lines = (Path(__file__).parents[2] / ".github" / "pull_request_template.md").read_text().splitlines()
     assert lines[0] == "Closes #N"
     assert lines[1].startswith("Parent: ")
+
+
+def test_tickets_rule_watches_ci_over_ten_minutes_in_the_background_and_kata_still_waits_for_green():
+    """Intent: #606."""
+    normalized = " ".join((rules.RULES_DIR / "tickets.md").read_text().split())
+    assert "A job over ten minutes is watched in the background and the turn ends." in normalized
+    assert "A `/kata` worker still exits only once CI is green on the pushed sha." in normalized
+
+
+def test_testing_rule_limits_hookspath_dev_null_to_rebase_never_commit_or_push():
+    """Intent: #610."""
+    normalized = " ".join((rules.RULES_DIR / "testing.md").read_text().split())
+    assert "`core.hooksPath=/dev/null` is for `rebase` only, never `commit` or `push`" in normalized
+    assert "replayed commits already passed the gate" in normalized
+    assert "push is the last check before a bad rebase reaches CI" in normalized
