@@ -70,6 +70,13 @@ written as "none". Associated tickets are listed only when the text already
 mentions them. A PR's relations block sits next to `Closes #N` and repeats its
 ticket's parent and dependencies. Where the tracker has native relations they
 are set as well: GitHub `addSubIssue` and `addBlockedBy`, Jira issue links.
+On Jira, parent/child is set
+through the issue's parent field and blocked-by through
+the link type named "Blocks"; a missing link type is reported, never guessed.
+A follow-up is not a child of its source ticket: it keeps the source link and
+the source comment, never `addSubIssue`. The reverse side of a relation,
+children and blocks, filed after a ticket is carried by the native relation;
+earlier bodies are not edited, except the decision record's step list.
 
 Every ticket and its PR name one responsible person as assignee. Triage
 sets it alongside the `model:*` label — the label approves, the assignee
