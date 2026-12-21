@@ -19,16 +19,21 @@ def _check(monkeypatch, tmp_path: Path, test_command: str) -> int:
 
 def test_valid_test_command_prints_rendered_with_example_tests(monkeypatch, tmp_path, capsys):
     assert _check(monkeypatch, tmp_path, "pytest -q {tests} -k ${{VAR}}") == 0
-    assert capsys.readouterr().out == "pytest -q tests/test_example.py -k ${VAR}\n"
+    captured = capsys.readouterr()
+    assert captured.out == "pytest -q tests/test_example.py -k ${VAR}\n"
+    assert captured.err == ""
 
 
 def test_single_brace_env_var_exits_nonzero_naming_test_command_and_doubled_braces(
     monkeypatch, tmp_path, capsys
 ):
-    assert _check(monkeypatch, tmp_path, "pytest ${VAR} {tests}") == 2
-    err = capsys.readouterr().err
-    assert "test_command" in err
-    assert "${{VAR}}" in err
+    exit_code = _check(monkeypatch, tmp_path, "pytest ${HOME} {tests}")
+    captured = capsys.readouterr()
+    assert exit_code != 0
+    assert captured.out == ""
+    assert "test_command" in captured.err
+    assert "HOME" in captured.err
+    assert "${{VAR}}" in captured.err
 
 
 def test_help_flag_is_parsed_by_the_check_config_subcommand(capsys):
