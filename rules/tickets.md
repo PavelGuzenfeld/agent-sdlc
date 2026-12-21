@@ -48,10 +48,28 @@ On Jira a follow-up is filed in the same project with type
 and the assignee explicitly unassigned. A JQL title search runs before each
 create, and creates go one per call.
 
-In tracker text — ticket bodies, comments, PR bodies — every ticket key, issue,
-PR, commit and branch is written as a link to it. A bare key or SHA counts as
-unwritten; a code block renders no links, so a tree of references is a nested
-list.
+In tracker text — ticket bodies, comments, PR bodies — and in skill reports
+(the `/done` handoff, `/status`, `/activity`, `/debrief-agent`, the
+`/grill plan` record), published artifacts and docs pages, every ticket key,
+issue, PR, commit and branch is written as a link to it, a mentioned parent,
+child or associated ticket included. A bare key or SHA counts as unwritten. A
+technical term is linked on its first mention in a document; later mentions
+stay plain. It is linked only when a stable defining source exists: a repo
+rule or skill file, a spec, standard or ICD clause, or a tool's upstream doc.
+General vocabulary stays plain.
+
+Chat replies in the live session are not covered. On a public surface a
+reference to a private target is omitted, neither linked nor written bare.
+Commit messages keep `#N` and SHAs bare. A code block renders no links, so a
+tree of references is a nested list. No other exception holds unless a rule
+names it.
+
+Every new ticket and PR carries a relations block naming parent, children,
+blocked-by and blocks, each as a link. An absent relation is omitted, never
+written as "none". Associated tickets are listed only when the text already
+mentions them. A PR's relations block sits next to `Closes #N` and repeats its
+ticket's parent and dependencies. Where the tracker has native relations they
+are set as well: GitHub `addSubIssue` and `addBlockedBy`, Jira issue links.
 
 Every ticket and its PR name one responsible person as assignee. Triage
 sets it alongside the `model:*` label — the label approves, the assignee

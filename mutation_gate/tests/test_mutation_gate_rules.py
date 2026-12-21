@@ -601,3 +601,28 @@ def test_done_rewrites_the_lane_block_to_open_items_only():
         "Rewrite this lane's block to open items only: drop every line whose issue is closed "
         "or whose work is merged, then add this session's lines."
     ) in done
+
+
+def test_tickets_rule_links_terms_on_first_mention_and_names_the_exceptions():
+    """Intent: #612 (decisions 1-10 of #611)."""
+    normalized = " ".join((rules.RULES_DIR / "tickets.md").read_text().split())
+    assert "skill reports (the `/done` handoff, `/status`, `/activity`, `/debrief-agent`, the `/grill plan` record), published artifacts and docs pages" in normalized
+    assert "a mentioned parent, child or associated ticket included" in normalized
+    assert "A technical term is linked on its first mention in a document; later mentions stay plain." in normalized
+    assert "a repo rule or skill file, a spec, standard or ICD clause, or a tool's upstream doc" in normalized
+    assert "General vocabulary stays plain." in normalized
+    assert "No other exception holds unless a rule names it" in normalized
+    assert "Chat replies in the live session are not covered." in normalized
+    assert "a reference to a private target is omitted, neither linked nor written bare" in normalized
+    assert "Commit messages keep `#N` and SHAs bare." in normalized
+    assert "A code block renders no links, so a tree of references is a nested list." in normalized
+
+
+def test_tickets_rule_puts_a_relations_block_on_every_new_ticket_and_pr():
+    """Intent: #612 (decisions 11-14 of #611)."""
+    normalized = " ".join((rules.RULES_DIR / "tickets.md").read_text().split())
+    assert "Every new ticket and PR carries a relations block naming parent, children, blocked-by and blocks, each as a link." in normalized
+    assert 'An absent relation is omitted, never written as "none".' in normalized
+    assert "Associated tickets are listed only when the text already mentions them." in normalized
+    assert "sits next to `Closes #N` and repeats its ticket's parent and dependencies" in normalized
+    assert "GitHub `addSubIssue` and `addBlockedBy`, Jira issue links" in normalized
