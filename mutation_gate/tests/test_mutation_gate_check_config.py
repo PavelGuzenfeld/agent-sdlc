@@ -103,3 +103,11 @@ def test_headerless_waiver_block_exits_nonzero_naming_file_and_line_with_nothing
     assert captured.out == ""
     assert captured.err.startswith(f"mutation-gate check-config refused: {WAIVERS_NAME}: ")
     assert "(at line 5, column" in captured.err
+
+
+def test_well_formed_waiver_file_does_not_stop_check_config(monkeypatch, tmp_path, capsys):
+    (tmp_path / WAIVERS_NAME).write_text('[[waiver]]\nfile = "a.py"\nreason = "first"\n')
+    assert _check(monkeypatch, tmp_path, "pytest -q {tests}") == 0
+    captured = capsys.readouterr()
+    assert captured.out == "pytest -q tests/test_example.py\n"
+    assert captured.err == ""
