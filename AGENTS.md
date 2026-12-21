@@ -302,6 +302,7 @@ its 600000 ms maximum and the output to a file, re-issued on timeout. The call
 blocks until CI settles, so no turn is spent on a status check: every turn
 re-reads the whole context. Unless the session is ending with the PR open: skip
 the wait and record CI as unwatched in the handoff.
+A CI run is never cancelled unless the user asks.
 A job over ten minutes is watched in the background and the turn ends. A `/kata`
 worker still exits only once CI is green on the pushed sha.
 

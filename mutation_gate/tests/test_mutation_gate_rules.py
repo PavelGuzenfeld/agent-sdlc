@@ -681,3 +681,16 @@ def test_done_deletes_other_lane_blocks_whose_branch_is_merged_or_gone_and_keeps
         "Also delete any other lane's block whose branch is merged into the default branch "
         "or exists neither locally nor on the remote; leave every other lane's block untouched."
     ) in done
+
+
+def test_tickets_rule_never_cancels_a_ci_run_unless_the_user_asks():
+    """Intent: #609."""
+    normalized = " ".join((rules.RULES_DIR / "tickets.md").read_text().split())
+    assert "A CI run is never cancelled unless the user asks." in normalized
+
+
+def test_status_reads_pr_ci_from_the_bucket_field_and_reports_cancel_apart_from_fail():
+    """Intent: #609."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "status.md").read_text().split())
+    assert "CI from `gh pr checks --json bucket`" in normalized
+    assert "a `cancel` bucket is reported as cancelled, apart from `fail`, and is not a failing check in \"Needs you\"" in normalized
