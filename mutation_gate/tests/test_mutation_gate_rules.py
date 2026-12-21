@@ -672,3 +672,25 @@ def test_testing_rule_limits_hookspath_dev_null_to_rebase_never_commit_or_push()
     assert "`core.hooksPath=/dev/null` is for `rebase` only, never `commit` or `push`" in normalized
     assert "replayed commits already passed the gate" in normalized
     assert "push is the last check before a bad rebase reaches CI" in normalized
+
+
+def test_done_deletes_other_lane_blocks_whose_branch_is_merged_or_gone_and_keeps_the_rest():
+    """Intent: #608."""
+    done = " ".join((Path(__file__).parents[2] / "commands" / "done.md").read_text().split())
+    assert (
+        "Also delete any other lane's block whose branch is merged into the default branch "
+        "or exists neither locally nor on the remote; leave every other lane's block untouched."
+    ) in done
+
+
+def test_tickets_rule_never_cancels_a_ci_run_unless_the_user_asks():
+    """Intent: #609."""
+    normalized = " ".join((rules.RULES_DIR / "tickets.md").read_text().split())
+    assert "A CI run is never cancelled unless the user asks." in normalized
+
+
+def test_status_reads_pr_ci_from_the_bucket_field_and_reports_cancel_apart_from_fail():
+    """Intent: #609."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "status.md").read_text().split())
+    assert "CI from `gh pr checks --json bucket`" in normalized
+    assert "a `cancel` bucket is reported as cancelled, apart from `fail`, and is not a failing check in \"Needs you\"" in normalized
