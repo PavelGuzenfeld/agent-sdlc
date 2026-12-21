@@ -163,8 +163,8 @@ with the PR number. Anything that outlives this thread of work is an issue, not
 a line here — reference those by number and do not restate them.
 Rewrite this lane's block to open items only: drop every line whose issue is closed
 or whose work is merged, then add this session's lines.
-Also delete any other lane's block whose branch is merged into the default branch or no
-longer exists locally or on the remote; leave every other lane's block untouched.
+Also delete any other lane's block whose branch is merged into the default branch or
+exists neither locally nor on the remote; leave every other lane's block untouched.
 
 The `MEMORY.md` pointer is one lane-neutral line naming the file as the rolling per-lane
 handoff, never any lane's state: a lane adds it only when missing and never rewrites it.

@@ -679,5 +679,5 @@ def test_done_deletes_other_lane_blocks_whose_branch_is_merged_or_gone_and_keeps
     done = " ".join((Path(__file__).parents[2] / "commands" / "done.md").read_text().split())
     assert (
         "Also delete any other lane's block whose branch is merged into the default branch "
-        "or no longer exists locally or on the remote; leave every other lane's block untouched."
+        "or exists neither locally nor on the remote; leave every other lane's block untouched."
     ) in done
