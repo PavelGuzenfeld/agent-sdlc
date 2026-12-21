@@ -13,11 +13,11 @@ Gather → report → close.
 ### Gather
 
 **PRs.** Every open PR assigned to `@me` in this repo
-(`gh pr list --assignee @me --state open`). Per PR: CI from `gh pr checks`, review
+(`gh pr list --assignee @me --state open`). Per PR: CI from `gh pr checks --json bucket`, review
 state, and one blocker — the failing check by name, the change request, a merge
 conflict, or "none". A PR is *green* when every check passed on its head sha and
 nothing blocks it; any other PR is *red* or *pending*, and a red one names its
-failing check. When the gate config sets `tracker = "jira"`, read the ticket behind each open PR from Jira through the Atlassian MCP, and report the Jira key with each PR; every Jira call passes `fields` or `responseFields`.
+failing check; a `cancel` bucket is reported as cancelled, apart from `fail`, and is not a failing check in "Needs you". When the gate config sets `tracker = "jira"`, read the ticket behind each open PR from Jira through the Atlassian MCP, and report the Jira key with each PR; every Jira call passes `fields` or `responseFields`.
 
 **Lanes.** `git worktree list` for this repo, and the background lanes still
 running, each with its last progress line. A worktree with no live lane says so.
