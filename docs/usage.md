@@ -16,7 +16,8 @@ cd agent-sdlc
 ```
 
 - The plugin ships skills, commands, `bin/` and the session-preflight,
-  git-guardrail, host-exec, `/say`, Stop-time gate and codex-review hooks.
+  git-guardrail, host-exec, bare-rm-guard, model-attribution-guard,
+  edit-lock, `/say`, Stop-time gate and codex-review hooks.
 - `--deps` installs `mutation-gate` and the tools it calls.
 - Or load it for one session, without installing: `claude --plugin-dir /path/to/agent-sdlc`.
 

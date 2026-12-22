@@ -14,7 +14,7 @@ pack's `--deps`, or alone with `pip install agent-sdlc`.
 | `mutation-gate diff-discipline` | 40-line limit without a ticket reference | `diff-discipline` |
 | `mutation-gate no-new-docs` | New `.md` files must be allowlisted | `no-new-docs` |
 | `mutation-gate no-leaks` | Identity, RFC1918 and home-path scan, plus banned names | `no-leaks` |
-| `mutation-gate check-config` | Render `test_command` with an example `{tests}` | none |
+| `mutation-gate check-config` | Load the config and waivers, render every `test_command` with an example `{tests}` | none |
 
 Hook ids come from this repo's `.pre-commit-hooks.yaml`. See
 [Hooks and tools](tools.md#pre-commit-hooks) for wiring them in.
@@ -132,6 +132,8 @@ compute_total: fits the function mold
   against that kind's mold.
 - `audit` scans the repo's names; `--format toml` prints entries ready to add
   to the vocabulary file.
+- `audit --leading-underscore` lists each name or path segment whose leading
+  `_` the naming rules reject, as `file:line old new`, and exits 0.
 
 ## commit-msg
 
@@ -178,3 +180,15 @@ usage: mutation-gate no-leaks [-h] [--range REV_RANGE] [msgfile]
   addresses, user-at-host references and `/home/<user>/` paths.
 - With `banned_names_file` set in `.mutation-gate.toml`, it also rejects each
   `X → Y` line's left side.
+
+## check-config
+
+```text
+usage: mutation-gate check-config [-h]
+```
+
+- Loads `.mutation-gate.toml` and `.mutation-gate-waivers.toml`, then prints
+  `test_command` and each `languages.<name>.test_command` rendered with
+  `{tests}` set to `tests/test_example.py`.
+- Exits 2 on a config or waiver file that does not parse, or a command that
+  does not render. A literal `${VAR}` in a command is written `${{VAR}}`.

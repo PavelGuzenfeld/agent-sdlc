@@ -203,7 +203,7 @@ usage: ./install.sh [--target codex|all] [--deps | --deps=say] [--uninstall-lega
 | `--target claude` | Refused: prints the `claude plugin install` commands and exits 2 |
 | `--target codex` | Link `skills/` into `~/.codex/skills`; render each command as a Codex skill |
 | `--target all` | Same as `codex`; the default |
-| `--deps` | Install `git gh jq docker python3 ast-grep pytest pre-commit` and the gate |
+| `--deps` | Install `git gh jq docker python3 pipx curl ast-grep pytest pre-commit` (plus `python3-venv` if missing) and the gate |
 | `--deps=say` | Also the Kokoro voice stack |
 | `--uninstall-legacy` | Remove the `~/.claude` links and hooks an older `install.sh` added, then exit |
 

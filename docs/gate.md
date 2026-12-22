@@ -140,8 +140,10 @@ def test_q_stays_psd_across_dt():
   implementation.
 - It reports into the session and never blocks. The report is also saved
   under `~/.cache/mutation-gate/`.
-- Intent comes from the ticket on the branch (`42-slug`), the latest user
-  turn, or `--user-prompt`.
+- Intent comes from `--user-prompt` first, then the ticket on the branch
+  (`42-slug`), then the session's last user turn when the Stop hook runs it.
+  A branch ticket whose body can't be read skips the review rather than
+  falling back.
 
 ## Languages
 
@@ -167,5 +169,17 @@ def test_q_stays_psd_across_dt():
 ```toml
 test_command = 'docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/repo -w /repo my-image python -m pytest -q {tests}'
 ```
+
+## Tests on another machine
+
+```bash
+MUTATION_GATE_REMOTE=lab-box mutation-gate --staged
+```
+
+- With `MUTATION_GATE_REMOTE` set to an ssh host, the gate rsyncs the tracked
+  and unignored files to `~/.cache/mutation-gate/<hash>` on that host.
+- The baseline, coverage and every mutant command run there over ssh, for a
+  suite that needs that machine's hardware.
+- An ssh failure (exit 255) blocks the run; it is never counted as a kill.
 
 Source: [`rules/testing.md`](https://github.com/PavelGuzenfeld/agent-sdlc/blob/main/rules/testing.md), [`rules/model-vv.md`](https://github.com/PavelGuzenfeld/agent-sdlc/blob/main/rules/model-vv.md), [`mutation_gate/`](https://github.com/PavelGuzenfeld/agent-sdlc/tree/main/mutation_gate).

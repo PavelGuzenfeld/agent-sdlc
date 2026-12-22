@@ -60,6 +60,9 @@ memory.
  +--------------------------+         [code-clarity] [naming]
    |  every Bash call: git-guardrail  x reset --hard, add -A, force-push, checkout in the primary worktree
    |                   host-exec      host python3/pytest/make run in test_image
+   |                   bare-rm-guard  x bare rm/cp/mv
+   |                   model-attribution-guard  x AI co-author or "generated with" lines
+   |  every file edit: edit-lock      x while a gate mutates the worktree
    v
  +--------------------------+
  | git commit               |

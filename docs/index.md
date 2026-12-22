@@ -67,7 +67,8 @@ have to remember them.
 - **Skills** (`skills/`) are playbooks the agent loads on demand:
   `/diagnose`, `/sol-budget`, `/verify-generated-diff`.
 - **Hooks** run without asking: a preflight check at session start, the git
-  guardrail and host-exec before every Bash call, the gate at Stop.
+  guardrail, host-exec, bare-rm-guard and model-attribution-guard before every
+  Bash call, edit-lock before every file edit, the gate at Stop.
 - **The gate** (`mutation_gate/`, the `mutation-gate` CLI) is the only part
   that can say no.
 
@@ -125,8 +126,9 @@ cd agent-sdlc
 
 - The plugin is the Claude Code install. `install.sh` covers Codex
   (`--target codex`) and dependencies, never `~/.claude`.
-- `--deps` installs `git gh jq docker python3 ast-grep pytest pre-commit` and
-  the gate; `--deps=say` adds the Kokoro voice stack.
+- `--deps` installs `git gh jq docker python3 pipx curl ast-grep pytest pre-commit`
+  (plus `python3-venv` if missing) and the gate; `--deps=say` adds the Kokoro
+  voice stack.
 - A second run changes nothing.
 - Only the gate: `pip install agent-sdlc` (module `mutation_gate`, console
   script `mutation-gate`). Add `agent-sdlc[vocabulary]` for the WordNet check.
