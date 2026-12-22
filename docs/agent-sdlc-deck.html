@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>agent-sdlc</title>
+<style>
+@page { size: 13.333in 7.5in; margin: 0; }
+:root {
+  --ink: #1b1f24; --muted: #5b6470; --line: #d9dee4; --bg: #ffffff;
+  --accent: #2f5fd0; --accent-soft: #eaf0fc; --block: #b4232a; --block-soft: #fbeceb;
+  --ok: #1f7a46; --ok-soft: #e8f4ec; --code: #f4f6f8;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--bg); color: var(--ink);
+  font-family: "Noto Sans", "Liberation Sans", sans-serif; }
+.slide { width: 13.333in; height: 7.5in; padding: 0.55in 0.75in 0.9in;
+  position: relative; page-break-after: always; overflow: hidden;
+  display: flex; flex-direction: column; }
+.slide:last-child { page-break-after: auto; }
+.kicker { font-size: 13pt; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--accent); margin-bottom: 0.12in; }
+.kicker.appx { color: var(--muted); }
+h1 { font-size: 34pt; line-height: 1.12; font-weight: 700; margin-bottom: 0.28in; }
+h2 { font-size: 15pt; font-weight: 700; margin-bottom: 0.08in; }
+p, li { font-size: 15.5pt; line-height: 1.42; }
+ul { list-style: none; }
+ul li { padding-left: 0.26in; position: relative; margin-bottom: 0.09in; }
+ul li::before { content: ""; position: absolute; left: 0.02in; top: 0.13in;
+  width: 0.09in; height: 0.09in; background: var(--accent); border-radius: 1px; }
+code, pre { font-family: "Noto Sans Mono", "Liberation Mono", monospace; }
+code { white-space: nowrap; background: var(--code); padding: 0 0.05in; border-radius: 3px; font-size: 0.9em; }
+pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px;
+  padding: 0.16in 0.2in; font-size: 12.5pt; line-height: 1.38; white-space: pre; }
+pre .x { color: var(--block); font-weight: 700; }
+pre .k { color: var(--ok); font-weight: 700; }
+pre .c { color: var(--muted); }
+.footer a { color: var(--muted); text-decoration: none; }
+.footer { position: absolute; left: 0.75in; right: 0.75in; bottom: 0.28in;
+  display: flex; justify-content: space-between; font-size: 10pt; color: var(--muted); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4in; align-items: start; }
+.cols.w { grid-template-columns: 1.05fr 0.95fr; }
+.ps { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35in; flex: 1; margin-bottom: 0.3in; align-items: start; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 0.22in 0.26in; }
+.card.problem { background: var(--block-soft); border-color: #efc9c6; }
+.card.solution { background: var(--ok-soft); border-color: #c5e2cf; }
+.card .label { font-size: 11pt; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; margin-bottom: 0.1in; }
+.card.problem .label { color: var(--block); }
+.card.solution .label { color: var(--ok); }
+.card p, .card li { font-size: 14pt; }
+.card ul li::before { background: currentColor; opacity: 0.55; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5pt; }
+th { text-align: left; font-size: 11pt; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted); border-bottom: 2px solid var(--ink); padding: 0.06in 0.12in; }
+td { border-bottom: 1px solid var(--line); padding: 0.085in 0.12in; vertical-align: top; line-height: 1.32; }
+td.n { color: var(--accent); font-weight: 700; width: 0.4in; }
+.big { font-size: 96pt; font-weight: 700; color: var(--block); line-height: 1; }
+.title-slide { justify-content: center; background: linear-gradient(135deg, #f7f9fc 0%, #eaf0fc 100%); }
+.title-slide h1 { font-size: 54pt; margin-bottom: 0.2in; }
+.title-slide .sub { font-size: 21pt; color: var(--muted); max-width: 10in; line-height: 1.4; }
+.title-slide .meta { margin-top: 0.5in; font-size: 13pt; color: var(--muted); }
+.section { justify-content: center; background: #f7f9fc; }
+.section h1 { font-size: 44pt; }
+.section .sub { font-size: 19pt; color: var(--muted); max-width: 10in; line-height: 1.4; }
+.note { font-size: 12.5pt; color: var(--muted); margin-top: 0.14in; }
+.pill { display: inline-block; font-size: 11pt; font-weight: 700; padding: 0.02in 0.1in;
+  border-radius: 20px; background: var(--accent-soft); color: var(--accent); margin-right: 0.06in; }
+.trio { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 0.28in; align-items: stretch; }
+.trio .card li { font-size: 13.5pt; }
+.stat { margin-top: 0.14in; padding-top: 0.12in; border-top: 1px dashed #e3b3b0; }
+.statnum { font-size: 44pt; font-weight: 700; color: var(--block); line-height: 1; margin-bottom: 0.06in; }
+.stat p { font-size: 12.5pt !important; line-height: 1.38; }
+table.grouped td { padding-top: 0.05in; padding-bottom: 0.05in; font-size: 12.5pt; }
+table.grouped tr.g td { font-size: 10.5pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--block); background: var(--block-soft); padding: 0.05in 0.12in; border-bottom: none; }
+.fn { position: absolute; left: 0.75in; right: 0.75in; bottom: 0.52in; font-size: 9.5pt; color: var(--muted); border-top: 1px solid var(--line); padding-top: 0.06in; line-height: 1.4; }
+.fn a { color: var(--muted); text-decoration: none; }
+a.ref { color: var(--accent); text-decoration: none; font-size: 0.78em; font-weight: 700; }
+.def { font-size: 11.5pt !important; margin-top: 0.08in; padding-top: 0.08in; border-top: 1px dashed #e3b3b0; line-height: 1.38; }
+.gloss { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.45in; }
+.gloss div { border-bottom: 1px solid var(--line); padding: 0.07in 0; font-size: 12.5pt; line-height: 1.33; }
+.gloss b { color: var(--ink); }
+.refs { list-style: none; columns: 2; column-gap: 0.45in; font-size: 11pt; }
+.refs li { padding-left: 0; margin-bottom: 0.07in; font-size: 11pt; line-height: 1.3; break-inside: avoid; }
+.refs li::before { display: none; }
+.refs a { color: var(--accent); text-decoration: none; word-break: break-all; }
+.refs .t { font-weight: 700; color: var(--ink); }
+.steps li { counter-increment: s; padding-left: 0.42in; }
+.steps { counter-reset: s; }
+.steps li::before { content: counter(s); background: var(--accent); color: #fff;
+  width: 0.27in; height: 0.27in; border-radius: 50%; top: 0.04in; left: 0;
+  font-size: 11pt; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+
+<section class="slide title-slide">
+  <div class="kicker">agent-sdlc</div>
+  <h1>How <em>not</em> to trust<br>your agentic workflow</h1>
+  <p class="sub">A multi-agent workflow that keeps agent-made bugs and code bloat out of your repo. Mostly. Tested on Claude Code and Codex.</p>
+  <div class="footer"><a href="https://github.com/PavelGuzenfeld/agent-sdlc">github.com/PavelGuzenfeld/agent-sdlc</a><span></span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Three ways it goes wrong</div>
+  <h1>What this is trying to solve</h1>
+  <div class="trio">
+    <div class="card problem">
+      <div class="label">1 · Tests pass, code is wrong</div>
+      <ul>
+        <li>The agent makes the same mistake in the code and the test. Both agree. Green.</li>
+        <li>Every unit test passes. You try the feature like a user. It fails.</li>
+      </ul>
+      <div class="stat">
+        <div class="statnum">57%</div>
+        <p><b>Evidence:</b> we planted small, realistic bugs in a mature, well-tested project (<code>&gt;=</code> flipped to <code>&gt;</code>, a constant nudged). For 57% of them, every test still passed.</p>
+      </div>
+    </div>
+    <div class="card problem">
+      <div class="label">2 · Code bloat</div>
+      <ul>
+        <li>You ask for a 40-line change. You get a 400-line diff.</li>
+        <li>Extra files, new dependencies, another abstraction. You own all of it now.</li>
+        <li>Comments explaining code that should just be clearer.</li>
+      </ul>
+    </div>
+    <div class="card problem">
+      <div class="label">3 · Intent drifts</div>
+      <ul>
+        <li>The ticket says one thing. The code does another.</li>
+        <li>Design notes rot in the tree. Rejected options come back because nobody wrote down why.</li>
+        <li>If the agent has to <em>remember</em> a rule, eventually it forgets.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>2</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Where the checks run</div>
+  <h1>Put checks in hooks and the gate</h1>
+  <table class="grouped">
+    <tr><th></th><th>Problem</th><th>What catches it</th></tr>
+    <tr class="g"><td colspan="3">1 · Tests pass, code is wrong</td></tr>
+    <tr><td class="n">1</td><td>Tests pass with the bug in place</td><td>The mutation gate blocks the commit if a mutant survives</td></tr>
+    <tr><td class="n">2</td><td>Tests copy the code's assumptions</td><td>Adversary review reads the request and tests with the code hidden</td></tr>
+    <tr><td class="n">3</td><td>Units pass. The feature fails.</td><td>One vertical-slice test per ticket, red before any code</td></tr>
+    <tr><td class="n">4</td><td>Model outputs drift from the spec</td><td>Model V&amp;V: <code>MS-n</code> citations, golden hashes, blind pass</td></tr>
+    <tr class="g"><td colspan="3">2 · Code bloat</td></tr>
+    <tr><td class="n">5</td><td>A small fix grows unrelated changes</td><td>40-line limit without a ticket. One ticket, one branch, one PR.</td></tr>
+    <tr class="g"><td colspan="3">3 · Intent drifts</td></tr>
+    <tr><td class="n">6</td><td>Lost intent</td><td>The tracker holds decisions. The gate blocks new <code>.md</code> files</td></tr>
+    <tr><td class="n">7</td><td>The next session or lane starts cold</td><td><code>/kata</code>, <code>/done</code>, <code>/status</code>, LGTM typed at the terminal</td></tr>
+    <tr class="g"><td colspan="3">4 · Damage nobody asked for</td></tr>
+    <tr><td class="n">8</td><td>Destructive actions</td><td>PreToolUse hooks: git guardrail, host-exec, rm guard, edit lock</td></tr>
+    <tr><td class="n">9</td><td>Canned prose and exposed identities</td><td><code>commit-msg</code> and <code>no-leaks</code> checks</td></tr>
+  </table>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>3</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Problem 1 · Tests miss the cutoff</div>
+  <h1>Would your tests catch the wrong cutoff?</h1>
+  <div class="cols">
+    <div>
+      <div class="card problem" style="margin-bottom:0.2in;">
+        <div class="label">Problem</div>
+        <p>Your coverage shows the line ran. The two tests pass whether the cutoff is 18 or 19.</p>
+      <p class="def"><b>Mutation testing</b>&nbsp;<a class="ref" href="https://en.wikipedia.org/wiki/Mutation_testing">[1]</a>: plant one small bug (a <i>mutant</i>, e.g. <code>&gt;=</code> to <code>&gt;</code>) and rerun the tests. A test fails: <i>killed</i>. All pass: it <i>survived</i>, and nothing guards that line.</p>
+      </div>
+      <div class="card solution">
+        <div class="label">What catches it</div>
+        <ul>
+          <li>Mutates changed lines and reruns just the tests that cover them.</li>
+          <li>Runs from pre-commit and the Stop hook. Never <code>--no-verify</code>.</li>
+          <li>For each survivor, test the requirement or write a waiver explaining why no test can kill it.</li>
+        </ul>
+      </div>
+    </div>
+<pre>def is_adult(age):
+    return age >= 18
+
+def test_adult():     assert is_adult(30)
+def test_child():     assert not is_adult(5)
+
+<span class="x">BLOCKED: 2 mutant(s) survived with no waiver.</span>
+  age.py:2:11 operator  age >= 18 =&gt; age &gt; 18
+  age.py:2:18 literal   18 =&gt; 19
+
+<span class="c"># fix from the requirement, not the code</span>
+def test_eighteen_is_the_first_adult_age():
+    assert is_adult(18)
+    assert not is_adult(17)
+
+<span class="k">mutation-gate: pass</span></pre>
+  </div>
+  <div class="fn"><a href="https://en.wikipedia.org/wiki/Mutation_testing">[1] Mutation testing, Wikipedia</a> · <a href="https://research.google/pubs/state-of-mutation-testing-at-google/">[2] State of Mutation Testing at Google, 2018</a> · <a href="https://pitest.org/">[15] PIT, a mutation tool for Java</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>4</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Problem 2 · Tests copy the bug</div>
+  <h1>Review the tests with the code hidden</h1>
+  <div class="ps">
+    <div class="card problem">
+      <div class="label">Problem</div>
+      <ul>
+        <li>Everyone in the loop has read the code. Everyone shares its assumptions.</li>
+        <li>You ask what the code should do. The agent summarizes what it wrote.</li>
+        <li>Your test uses the wrong formula for its expected value <a class="ref" href="https://en.wikipedia.org/wiki/Test_oracle">[4]</a>. Mutants still die.</li>
+      </ul>
+    </div>
+    <div class="card solution">
+      <div class="label">What catches it</div>
+      <ul>
+        <li><b>Adversary review</b> <a class="ref" href="https://pavelguzenfeld.com/agent-sdlc/glossary/">[3]</a> runs after the gate passes. The reviewer sees the tests and the ticket, spec or user's words. The code stays hidden.</li>
+        <li>Findings don't block. Fix each one or explain why the reviewer got it wrong.</li>
+        <li><b>Blind pass</b> <a class="ref" href="https://pavelguzenfeld.com/agent-sdlc/glossary/">[3]</a> for models reads the code with the spec hidden.</li>
+        <li><code>/verify-generated-diff</code> runs mutation, subtraction and interrogation before a human LGTM.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="fn"><a href="https://pavelguzenfeld.com/agent-sdlc/glossary/">[3] agent-sdlc glossary: adversary review, blind pass</a> · <a href="https://en.wikipedia.org/wiki/Test_oracle">[4] Test oracle, Wikipedia</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>5</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Problem 3 · The feature still fails</div>
+  <h1>One ticket, one failing slice test</h1>
+  <div class="ps">
+    <div class="card problem">
+      <div class="label">Problem</div>
+      <ul>
+        <li>Your units pass alone. You find the wiring bug when you try the feature.</li>
+        <li>You first ran the test after the fix. It might have passed before.</li>
+        <li>Your inputs miss the boundary. A loose tolerance hides the error.</li>
+      </ul>
+    </div>
+    <div class="card solution">
+      <div class="label">What catches it</div>
+      <ul>
+        <li>Enter where a caller enters: an exported header, a CLI subcommand, a topic, a published API.</li>
+        <li>Assert the ticket's acceptance line. Watch it fail before writing the fix <a class="ref" href="https://wiki.c2.com/?WalkingSkeleton">[5]</a>.</li>
+        <li>Use unit tests for kernels, boundaries and error paths.</li>
+        <li><code>rules/testing.md</code> requires tight bounds, contact tests and a reason for each tolerance.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="fn"><a href="https://wiki.c2.com/?WalkingSkeleton">[5] Walking skeleton, C2 wiki</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>6</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Problem 4 · Model code and naming drift</div>
+  <h1>Tie model code to the spec</h1>
+  <div class="ps">
+    <div class="card problem">
+      <div class="label">Problem</div>
+      <ul>
+        <li>Your numeric and physical models drift from the spec while CI stays green.</li>
+        <li>You get the wrong units, frame or coefficient. It still compiles.</li>
+        <li>You find three names for the same thing.</li>
+      </ul>
+    </div>
+    <div class="card solution">
+      <div class="label">What catches it</div>
+      <ul>
+        <li><b>Model V&amp;V</b> <a class="ref" href="https://en.wikipedia.org/wiki/Verification_and_validation">[6]</a> keeps the spec in one pinned ticket. Model code cites its <code>MS-n</code> lines. Golden hashes <a class="ref" href="https://en.wikipedia.org/wiki/Characterization_test">[7]</a> pin outputs. A blind reviewer reads only the code.</li>
+        <li><b>Vocabulary</b> checks names against the project dictionary and naming molds. WordNet flags synonyms for existing names.</li>
+        <li><code>/sol-budget</code> sets speed-of-light (SOL) <a class="ref" href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html">[19]</a><a class="ref" href="https://en.wikipedia.org/wiki/Roofline_model">[20]</a> budgets for hot paths.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="fn"><a href="https://en.wikipedia.org/wiki/Verification_and_validation">[6] Verification and validation, Wikipedia</a> · <a href="https://en.wikipedia.org/wiki/Characterization_test">[7] Characterization (golden master) test, Wikipedia</a> · <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html">[19] Speed of Light, NVIDIA Nsight Compute guide</a> · <a href="https://en.wikipedia.org/wiki/Roofline_model">[20] Roofline model, Wikipedia</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>7</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Problem 5 · The diff keeps growing</div>
+  <h1>Keep the diff inside the ticket</h1>
+  <div class="ps">
+    <div class="card problem">
+      <div class="label">Problem</div>
+      <ul>
+        <li>You asked for a fix. You got a refactor and a copy of existing logic.</li>
+        <li>Now you own extra files, dependencies and config knobs.</li>
+        <li>You need the comment to figure out what the code does.</li>
+      </ul>
+    </div>
+    <div class="card solution">
+      <div class="label">What catches it</div>
+      <ul>
+        <li><code>diff-discipline</code> blocks a commit over ~40 lines with no ticket reference.</li>
+        <li>One ticket, one branch, one PR. Squash-merge <a class="ref" href="https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-pull-request-merges">[10]</a>. <code>Closes #N</code>.</li>
+        <li>Make the smallest fix that works. Shrink it in a separate commit.</li>
+        <li>Zero comments. Cap docstrings at 3 lines. Optional <code>no_comments</code> check.</li>
+        <li>Every added line gets mutated. No test notices, no commit.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="fn"><a href="https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-pull-request-merges">[10] About pull request merges (squash), GitHub docs</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>8</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Problem 6 · Lost decisions</div>
+  <h1>The ticket is the single source of truth</h1>
+  <div class="ps">
+    <div class="card problem">
+      <div class="label">Problem</div>
+      <ul>
+        <li>You open the design notes. The code stopped working that way long ago.</li>
+        <li>You reject an option. Nobody records why. It shows up again.</li>
+        <li>You have to look up a bare <code>#123</code> or SHA yourself.</li>
+      </ul>
+    </div>
+    <div class="card solution">
+      <div class="label">What catches it</div>
+      <ul>
+        <li><code>no-new-docs</code> blocks new <code>.md</code> files unless allowed.</li>
+        <li><code>/grill</code> asks one question at a time, then files a pinned decision record and one ticket per step.</li>
+        <li>Link each ticket, PR, commit and branch in the tracker. Use native sub-issues and blocked-by links <a class="ref" href="https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues">[11]</a>.</li>
+        <li>Follow-ups carry <code>follow-up</code> and one category. Triage approves with a <code>model:*</code> label.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="fn"><a href="https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues">[11] Adding sub-issues, GitHub docs</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>9</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Problem 7 · Lost context, parallel lanes</div>
+  <h1>Workflow commands and what they do</h1>
+  <table>
+    <tr><th>Command</th><th>What it does</th></tr>
+    <tr><td><code>/grill</code></td><td>Asks until the decisions are settled. <code>plan</code> files the record and a ticket per step.</td></tr>
+    <tr><td><code>/kata</code></td><td>Gives each labelled ticket a fresh worker and worktree <a class="ref" href="https://git-scm.com/docs/git-worktree">[9]</a>. Workers run in parallel when paths don't overlap.</td></tr>
+    <tr><td><code>LGTM</code></td><td>Type it at the terminal to squash-merge and clean up. A PR comment doesn't count.</td></tr>
+    <tr><td><code>/done</code></td><td>Checkpoints agents, commits selected changes, gates follow-ups and leaves a handoff for each lane.</td></tr>
+    <tr><td><code>/status</code></td><td>Lists open PRs, worktrees, lanes, gate holds, Ready on LGTM and Needs you. Read-only.</td></tr>
+    <tr><td><code>/rectify</code></td><td>Checks a doc or plan against code and logs, then fixes contradictions.</td></tr>
+    <tr><td><code>/debrief-agent</code></td><td>Reviews the session and suggests changes only to the agent's environment.</td></tr>
+    <tr><td><code>/diagnose</code></td><td>Reproduces the failure before ranking possible causes.</td></tr>
+  </table>
+  <div class="fn"><a href="https://git-scm.com/docs/git-worktree">[9] git-worktree, Git docs</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>10</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Problem 8 · Destructive actions</div>
+  <h1>Catch the force-push before it runs</h1>
+  <table>
+    <tr><th>Hook <a class="ref" href="https://code.claude.com/docs/en/hooks">[8]</a></th><th>Runs on</th><th>What the hook does</th></tr>
+    <tr><td><code>git-guardrail</code></td><td>every Bash call</td><td>Blocks <code>reset --hard</code>, <code>clean -f</code>, <code>checkout .</code>, <code>add -A</code>, force-push without <code>--force-with-lease</code>, checkout off the default branch in the primary worktree <a class="ref" href="https://git-scm.com/docs/git-worktree">[9]</a>, <code>branch -D</code> on an unmerged branch</td></tr>
+    <tr><td><code>host-exec</code></td><td>every Bash call</td><td>Moves host <code>python3</code>, <code>pytest</code>, <code>make</code>, <code>pip install</code> into the repo's <code>test_image</code> or denies the call</td></tr>
+    <tr><td><code>bare-rm-guard</code></td><td>every Bash call</td><td>Blocks bare <code>rm</code>, <code>cp</code>, <code>mv</code>: a shell alias adds <code>-i</code> and the call hangs on a prompt nobody answers. Use <code>command rm</code>.</td></tr>
+    <tr><td><code>model-attribution-guard</code></td><td>every Bash call</td><td>Blocks AI co-author trailers and "generated with" lines in commits and PRs</td></tr>
+    <tr><td><code>edit-lock</code> <span class="pill">new</span></td><td>Edit, Write, NotebookEdit</td><td>Denies writes while the gate mutates the worktree in place. A write then would be lost.</td></tr>
+    <tr><td><code>session-preflight</code></td><td>session start</td><td>Warns when <code>/tmp</code> or <code>$HOME</code> is over 85% full, or a worktree holds root-owned files</td></tr>
+  </table>
+  <div class="fn"><a href="https://code.claude.com/docs/en/hooks">[8] Hooks, Claude Code docs</a> · <a href="https://git-scm.com/docs/git-worktree">[9] git-worktree, Git docs</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>11</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">Problem 9 · Privacy and sanitizing</div>
+  <h1>Sanitize everything that goes public</h1>
+  <div class="ps">
+    <div class="card problem">
+      <div class="label">Problem</div>
+      <ul>
+        <li>Your PRs and commits get padded with <em>stock openers</em> and <em>closing summaries</em>.</li>
+        <li>Your email goes public in a co-author trailer or sign-off.</li>
+        <li>Your public repo lists private IPs, home paths and internal names.</li>
+      </ul>
+    </div>
+    <div class="card solution">
+      <div class="label">What catches it</div>
+      <ul>
+        <li><code>commit-msg</code> flags <code>rules/voice.md</code> bans, attribution and sign-off trailers.</li>
+        <li><code>no-leaks</code> finds emails, RFC1918 addresses, user&#64;host, <code>/home/&lt;user&gt;/</code>, and names you list. Reports only <code>file:line</code>.</li>
+        <li>CI repeats the scan on every PR.</li>
+        <li><code>/unslop</code> cuts canned prose from drafts.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>12</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">One ticket, end to end</div>
+  <h1>What happens before you type LGTM</h1>
+<pre style="font-size:11.5pt;line-height:1.3;">  idea -- /grill --&gt; ticket                         intent lives here, not in the tree
+                       |  triage: model:* label + assignee  <span class="x">x unlabelled: /kata asks first</span>
+                       v
+                     /kata N --&gt; branch off origin/main, own worktree
+                       v
+                     red slice test                 enters where a user enters
+                       v
+                     implement                      smallest change, no comments
+                       |  every tool call: guardrail · host-exec · rm guard · edit lock
+                       v
+                     git commit
+                       pre-commit   rules-check · <b>mutation-gate</b> · no-new-docs   <span class="x">x survivor -&gt; test or waiver</span>
+                       commit-msg   commit-msg · diff-discipline · no-leaks     <span class="x">x &gt;40 lines without a ticket</span>
+                       |  gate green -&gt; adversary review (intent + tests, never code)
+                       v
+                     push, PR "Closes #N", CI green
+                       v
+                     human types <span class="k">LGTM</span> --&gt; squash merge, worktree removed
+                       v
+                     /done --&gt; handoff + follow-up tickets --&gt; back to ticket</pre>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>13</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker">First run</div>
+  <h1>Run your first ticket</h1>
+  <div class="cols">
+    <ul class="steps">
+      <li>Install the Claude Code plugin. <code>./install.sh --deps</code> adds gate tools</li>
+      <li>In your repo: <code>touch .mutation-gate.toml &amp;&amp; mutation-gate rules sync</code></li>
+      <li><code>/grill &lt;idea&gt;</code> or <code>gh issue create …</code></li>
+      <li>Approve: <code>gh issue edit 42 --add-label model:sonnet</code></li>
+      <li><code>/kata 42</code>: red test, fix, gate, PR</li>
+      <li>Review. <code>LGTM</code> squash-merges and cleans up.</li>
+      <li><code>/done</code> closes the session</li>
+    </ul>
+<pre>claude plugin marketplace add \
+    PavelGuzenfeld/agent-sdlc
+claude plugin install agent-sdlc@agent-sdlc
+
+git clone https://github.com/PavelGuzenfeld/agent-sdlc
+cd agent-sdlc
+./install.sh --deps
+
+<span class="c"># only the gate</span>
+pip install agent-sdlc
+<span class="c"># Codex</span>
+./install.sh --target codex</pre>
+  </div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a></span><span>14</span></div>
+</section>
+
+<section class="slide section">
+  <div class="kicker appx">End of the main deck</div>
+  <h1>Appendix</h1>
+  <p class="sub"><b>A</b> · standard: checks on the PR<br><b>B</b> · Mutation testing<br><b>C</b> · Vertical slices</p>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span></span></div>
+</section>
+
+<section class="slide section">
+  <div class="kicker appx">Appendix A</div>
+  <h1>standard checks the PR</h1>
+  <p class="sub">agent-sdlc checks the session and commit. Its companion repo, standard, runs reusable GitHub Actions on C++ and Python pull requests.</p>
+  <div class="footer"><a href="https://github.com/PavelGuzenfeld/standard">github.com/PavelGuzenfeld/standard</a><span></span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker appx">Appendix A · standard</div>
+  <h1>Check the files the PR changed</h1>
+  <div class="ps">
+    <div class="card problem">
+      <div class="label">Problem</div>
+      <ul>
+        <li>You enable lint or SAST. Old code breaks every PR. The check stays off.</li>
+        <li>Outside your toolchain, C++ checks miss headers and <code>compile_commands.json</code>.</li>
+        <li>You maintain the same CI glue in each repo.</li>
+      </ul>
+    </div>
+    <div class="card solution">
+      <div class="label">What catches it</div>
+      <ul>
+        <li>The workflow checks changed files. Old findings elsewhere can't hold up the PR.</li>
+        <li>C++ checks run in your own Docker image.</li>
+        <li>Call the workflows with <code>uses:</code>. Each push updates one summary comment on the PR.</li>
+        <li>Keep the defaults or opt into more checks with <code>enable_*</code> inputs.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span>A1</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker appx">Appendix A · standard</div>
+  <h1>Which workflow runs which check?</h1>
+  <table>
+    <tr><th>Workflow</th><th>Checks</th></tr>
+    <tr><td><code>cpp-quality</code></td><td>Defaults to clang-tidy and cppcheck. Options include clang-format, IWYU, flawfinder, sanitizers, TSan, coverage, hardening, jscpd, BinSkim, file naming, SARIF</td></tr>
+    <tr><td><code>python-quality</code></td><td>Ruff (or flake8) lint on changed lines, pytest</td></tr>
+    <tr><td><code>sast-python</code></td><td>Semgrep, pip-audit, CodeQL, code scanning upload</td></tr>
+    <tr><td><code>fuzz</code></td><td>ClusterFuzzLite</td></tr>
+    <tr><td><code>sbom</code></td><td>CycloneDX and SPDX SBOMs, Grype vulnerability scan</td></tr>
+    <tr><td><code>infra-lint</code></td><td>ShellCheck, Hadolint, CMake lint, dangerous workflows, binary artifacts, exec bits, Docker build, gitleaks</td></tr>
+    <tr><td><code>scorecard</code>, <code>compliance</code></td><td>OpenSSF Scorecard, CIS compliance checks</td></tr>
+  </table>
+  <p class="note"><b>SAST</b> <a class="ref" href="https://owasp.org/www-community/Source_Code_Analysis_Tools">[12]</a>: reads source for security bugs without running it. <b>SBOM</b> <a class="ref" href="https://www.cisa.gov/sbom">[13]</a>: the list of everything you ship, so a CVE scan knows what to check. <b>Fuzzing</b> <a class="ref" href="https://owasp.org/www-community/Fuzzing">[14]</a>: throw generated garbage at it until it crashes.<br>Latest release v0.27.2 (2026-12-20). Every workflow input: <a class="ref" href="https://pavelguzenfeld.com/standard/">[18]</a>.</p>
+  <div class="fn"><a href="https://owasp.org/www-community/Source_Code_Analysis_Tools">[12] SAST, OWASP</a> · <a href="https://www.cisa.gov/sbom">[13] SBOM, CISA</a> · <a href="https://owasp.org/www-community/Fuzzing">[14] Fuzzing, OWASP</a> · <a href="https://google.github.io/clusterfuzzlite/">[16] ClusterFuzzLite</a> · <a href="https://scorecard.dev/">[17] OpenSSF Scorecard</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span>A2</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker appx">Appendix A · standard</div>
+  <h1>Set up standard first</h1>
+  <div class="cols">
+    <div>
+<pre style="font-size:13pt;"> agent session -&gt; git commit -&gt; PR -&gt; merge
+ '------- agent-sdlc ------'    '-standard'</pre>
+      <ul style="margin-top:0.25in;">
+        <li>agent-sdlc checks mutations, scope, intent and git safety before commit.</li>
+        <li>standard runs lint, SAST, sanitizers, fuzzing and SBOM on the PR diff.</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Install in this order</h2>
+      <ul class="steps">
+        <li>Run standard's setup first.</li>
+        <li>Run <code>mutation-gate rules sync</code>. Copy standard's <code>AGENTS.md</code> later and you lose the rules block.</li>
+        <li>Run agent-sdlc diff checks in CI with <code>--range</code>. <code>pre-commit run --from-ref</code> skips those checks.</li>
+        <li>Allowlist standard's <code>docs/</code> pages for <code>no-new-docs</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span>A3</span></div>
+</section>
+
+<section class="slide section">
+  <div class="kicker appx">Appendix B</div>
+  <h1>Mutation testing</h1>
+  <p class="sub">How the gate finds lines no test checks, and what to do when it does.</p>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span></span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker appx">Appendix B · Mutation testing</div>
+  <h1>Break the code. See if a test notices.</h1>
+  <div class="cols">
+    <div>
+      <h2>How the gate does it</h2>
+      <ul class="steps">
+        <li>Take the lines your diff changed.</li>
+        <li>Run the tests on the real code. They have to pass first.</li>
+        <li>Plant one small bug: a <i>mutant</i> <a class="ref" href="https://en.wikipedia.org/wiki/Mutation_testing">[1]</a>.</li>
+        <li>Rerun only the tests that cover that line.</li>
+        <li>A test fails: <i>killed</i>. All pass: it <i>survived</i>, and the commit is blocked.</li>
+        <li>Put the line back. Next mutant.</li>
+      </ul>
+      <p class="note">Coverage tells you a line ran. A killed mutant tells you a test checks it.</p>
+    </div>
+    <table>
+      <tr><th>Mutant</th><th>If it survives</th></tr>
+      <tr><td><code>a &gt;= b</code> → <code>a &gt; b</code></td><td>No test sits on the boundary</td></tr>
+      <tr><td><code>18</code> → <code>19</code></td><td>No test pins the value</td></tr>
+      <tr><td><code>a and b</code> → <code>a or b</code></td><td>No test makes only one side true</td></tr>
+      <tr><td><code>a + b</code> → <code>a - b</code></td><td>No test checks the result</td></tr>
+      <tr><td><code>not a</code> → <code>a</code></td><td>No test notices the condition flip</td></tr>
+      <tr><td><code>return True</code> → <code>return False</code></td><td>No test checks what comes back</td></tr>
+    </table>
+  </div>
+  <div class="fn"><a href="https://en.wikipedia.org/wiki/Mutation_testing">[1] Mutation testing, Wikipedia</a> · <a href="https://research.google/pubs/state-of-mutation-testing-at-google/">[2] State of Mutation Testing at Google, 2018</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span>B1</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker appx">Appendix B · Mutation testing</div>
+  <h1>A mutant survived. Now what?</h1>
+  <div class="cols">
+    <div>
+      <ul>
+        <li><b>Kill it.</b> Write the missing test from the requirement. Copy the expected value from the code and you test nothing.</li>
+        <li><b>Waive it</b> when no test can tell the difference (an <i>equivalent mutant</i>). Say why. "I could not think of a test" doesn't count.</li>
+      </ul>
+      <h2 style="margin-top:0.25in;">What it won't tell you</h2>
+      <ul>
+        <li>Whether the test asserts the right thing. A wrong expected value kills mutants too. That's what adversary review is for.</li>
+        <li>Whether the feature works end to end. That's the slice test.</li>
+        <li>Anything about lines you didn't change. Mutating a whole repo takes hours, so the gate sticks to the diff.</li>
+      </ul>
+    </div>
+<pre>def larger(a: int, b: int) -&gt; int:
+    return a if a &gt; b else b
+
+<span class="x">survived: a &gt; b =&gt; a &gt;= b</span>
+<span class="c"># a == b: both sides return the same number</span>
+
+<span class="c"># .mutation-gate-waivers.toml</span>
+[[waiver]]
+file = "larger.py"
+line = 2
+column = 16
+old = """a &gt; b"""
+new = """a &gt;= b"""
+reason = "same number when a == b"
+
+<span class="k">mutation-gate: pass</span></pre>
+  </div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span>B2</span></div>
+</section>
+
+<section class="slide section">
+  <div class="kicker appx">Appendix C</div>
+  <h1>Vertical slices</h1>
+  <p class="sub">How to cut work so every ticket ends in something you can try.</p>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span></span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker appx">Appendix C · Vertical slices</div>
+  <h1>Cut tickets by slice, not by layer</h1>
+  <p style="margin-bottom:0.22in;">A <b>vertical slice</b> <a class="ref" href="https://en.wikipedia.org/wiki/Vertical_slice">[21]</a> is one thin path through every layer, from where the user enters to something they can see. Example: export a report as CSV.</p>
+  <div class="ps">
+    <div class="card problem">
+      <div class="label">By layer</div>
+      <ul>
+        <li>Ticket 1: CSV serializer</li>
+        <li>Ticket 2: export service</li>
+        <li>Ticket 3: <code>report export</code> command</li>
+      </ul>
+      <p class="def">Nothing to try until ticket 3. Wiring bugs show up after 1 and 2 are merged.</p>
+    </div>
+    <div class="card solution">
+      <div class="label">By slice</div>
+      <ul>
+        <li>Ticket 1: <code>report export</code> writes one column</li>
+        <li>Ticket 2: all columns, with escaping</li>
+        <li>Ticket 3: date filter</li>
+      </ul>
+      <p class="def" style="border-top-color:#c5e2cf;">Ticket 1 proves the whole path. Stop after any ticket and you still have something that works.</p>
+    </div>
+  </div>
+  <div class="fn"><a href="https://en.wikipedia.org/wiki/Vertical_slice">[21] Vertical slice, Wikipedia</a> · <a href="https://wiki.c2.com/?WalkingSkeleton">[5] Walking skeleton, C2 wiki</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span>C1</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker appx">Appendix C · Vertical slices</div>
+  <h1>Each slice starts with a red test</h1>
+  <div class="cols">
+    <div>
+      <ul>
+        <li><code>/grill plan</code> cuts the steps as slices. Each acceptance line names something a user can see.</li>
+        <li>No visible outcome? Merge it into the first step that needs it.</li>
+        <li>Exception: a pure refactor or migration. Its acceptance line names the behaviour that must not change.</li>
+        <li><code>/kata</code> writes the slice test first and watches it fail for the right reason.</li>
+        <li>Unit tests come after, for edge values and error paths the slice can't reach.</li>
+      </ul>
+      <p class="note">We planned one old design with and without this rule, one run each. With it, the working hook came in step 1. Without it, step 16 <a class="ref" href="https://github.com/PavelGuzenfeld/agent-sdlc/issues/632">[22]</a>.</p>
+    </div>
+<pre><span class="c"># ticket 1: `report export` writes one column</span>
+def test_export_writes_the_id_column(tmp_path):
+    out = tmp_path / "sales.csv"
+    run(["report", "export", "--out", out])
+    assert out.read_text() == "id\n1\n2\n"
+
+<span class="x">FAILED  report: unknown command "export"</span>
+
+<span class="c"># smallest change through every layer</span>
+
+<span class="k">1 passed</span></pre>
+  </div>
+  <div class="fn"><a href="https://github.com/PavelGuzenfeld/agent-sdlc/issues/632">[22] agent-sdlc #632: old and new plans compared</a></div>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · appendix</span><span>C2</span></div>
+</section>
+
+<section class="slide">
+  <div class="kicker appx">References</div>
+  <h1>Read more</h1>
+  <ol class="refs">
+    <li><span class="t">[1] Mutation testing</span>, Wikipedia. <a href="https://en.wikipedia.org/wiki/Mutation_testing">en.wikipedia.org/wiki/Mutation_testing</a></li>
+    <li><span class="t">[2] State of Mutation Testing at Google</span>, Petrović and Ivanković, Google Research, 2018. <a href="https://research.google/pubs/state-of-mutation-testing-at-google/">research.google/pubs/state-of-mutation-testing-at-google</a></li>
+    <li><span class="t">[3] agent-sdlc glossary</span>: waiver, adversary review, blind pass. <a href="https://pavelguzenfeld.com/agent-sdlc/glossary/">pavelguzenfeld.com/agent-sdlc/glossary</a></li>
+    <li><span class="t">[4] Test oracle</span>, Wikipedia. <a href="https://en.wikipedia.org/wiki/Test_oracle">en.wikipedia.org/wiki/Test_oracle</a></li>
+    <li><span class="t">[5] Walking skeleton</span>, C2 wiki. <a href="https://wiki.c2.com/?WalkingSkeleton">wiki.c2.com/?WalkingSkeleton</a></li>
+    <li><span class="t">[6] Verification and validation</span>, Wikipedia. <a href="https://en.wikipedia.org/wiki/Verification_and_validation">en.wikipedia.org/wiki/Verification_and_validation</a></li>
+    <li><span class="t">[7] Characterization (golden master) test</span>, Wikipedia. <a href="https://en.wikipedia.org/wiki/Characterization_test">en.wikipedia.org/wiki/Characterization_test</a></li>
+    <li><span class="t">[8] Hooks</span>, Claude Code docs. <a href="https://code.claude.com/docs/en/hooks">code.claude.com/docs/en/hooks</a></li>
+    <li><span class="t">[9] git-worktree</span>, Git docs. <a href="https://git-scm.com/docs/git-worktree">git-scm.com/docs/git-worktree</a></li>
+    <li><span class="t">[10] About pull request merges</span>, GitHub docs. <a href="https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/about-pull-request-merges">docs.github.com/…/about-pull-request-merges</a></li>
+    <li><span class="t">[11] Adding sub-issues</span>, GitHub docs. <a href="https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/adding-sub-issues">docs.github.com/…/adding-sub-issues</a></li>
+    <li><span class="t">[12] Source code analysis tools (SAST)</span>, OWASP. <a href="https://owasp.org/www-community/Source_Code_Analysis_Tools">owasp.org/www-community/Source_Code_Analysis_Tools</a></li>
+    <li><span class="t">[13] Software Bill of Materials</span>, CISA. <a href="https://www.cisa.gov/sbom">cisa.gov/sbom</a></li>
+    <li><span class="t">[14] Fuzzing</span>, OWASP. <a href="https://owasp.org/www-community/Fuzzing">owasp.org/www-community/Fuzzing</a></li>
+    <li><span class="t">[15] PIT</span>, a mature mutation tool for Java. <a href="https://pitest.org/">pitest.org</a></li>
+    <li><span class="t">[16] ClusterFuzzLite</span>, Google. <a href="https://google.github.io/clusterfuzzlite/">google.github.io/clusterfuzzlite</a></li>
+    <li><span class="t">[17] OpenSSF Scorecard</span>. <a href="https://scorecard.dev/">scorecard.dev</a></li>
+    <li><span class="t">[18] standard docs</span>. <a href="https://pavelguzenfeld.com/standard/">pavelguzenfeld.com/standard</a></li>
+    <li><span class="t">[19] Speed Of Light throughput</span>, NVIDIA Nsight Compute profiling guide. <a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html">docs.nvidia.com/nsight-compute/ProfilingGuide</a></li>
+    <li><span class="t">[20] Roofline model</span>, Wikipedia. <a href="https://en.wikipedia.org/wiki/Roofline_model">en.wikipedia.org/wiki/Roofline_model</a></li>
+    <li><span class="t">[21] Vertical slice</span>, Wikipedia. <a href="https://en.wikipedia.org/wiki/Vertical_slice">en.wikipedia.org/wiki/Vertical_slice</a></li>
+    <li><span class="t">[22] Vertical-slice rule, old and new plans compared</span>, agent-sdlc #632. <a href="https://github.com/PavelGuzenfeld/agent-sdlc/issues/632">github.com/PavelGuzenfeld/agent-sdlc/issues/632</a></li>
+  </ol>
+  <div class="footer"><span><a href="https://github.com/PavelGuzenfeld/agent-sdlc">agent-sdlc</a> · references</span><span>R</span></div>
+</section>
+
+</body>
+</html>
