@@ -20,8 +20,8 @@ cd agent-sdlc
   `claude plugin list` on Claude Code 2.1.283: it holds from every
   subdirectory. The same line in `.claude/settings.json` held only when run
   from the directory holding `.claude/`, so don't rely on it.
-- `--deps` installs `git gh jq docker python3 ast-grep pytest pre-commit`,
-  plus `mutation-gate` itself.
+- `--deps` installs `git gh jq docker python3 pipx curl ast-grep pytest pre-commit`
+  (plus `python3-venv` if missing), plus `mutation-gate` itself.
 - `install.sh` also renders the commands as Codex skills under
   `~/.codex/skills`. It installs nothing into `~/.claude`; `--target claude`
   exits and prints the plugin commands above.

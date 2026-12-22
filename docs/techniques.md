@@ -109,8 +109,8 @@ Full rule: [Rules → Model V&V](rules.md#model-verification-validation).
 
 - A name uses the dictionary's canonical word for its concept, in the word
   order of spoken English.
-- `vocabulary lookup` gives one of four verdicts: canonical, rejected synonym,
-  vague, or unknown.
+- `vocabulary lookup` gives one of five verdicts: canonical, a form of a
+  canonical word, rejected synonym, vague, or unknown.
 - `--kind` checks a whole name against the mold for its declaration kind.
 
 ```text
