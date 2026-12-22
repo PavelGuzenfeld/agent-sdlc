@@ -1,5 +1,5 @@
 ---
-description: Pick a model-labelled ticket, slice it, push it through review, wait for LGTM, merge. `/kata` runs the whole model-label queue; `/kata <N>` runs one ticket.
+description: Pick a model-labelled ticket, implement it test-first, push it through review, wait for LGTM, merge. `/kata` runs the whole model-label queue; `/kata <N>` runs one ticket.
 ---
 
 # Kata

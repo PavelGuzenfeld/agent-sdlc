@@ -318,6 +318,13 @@ def test_grill_roots_the_tree_in_problem_audience_and_goal():
     assert "- **Problem and audience**" in content
 
 
+def test_kata_description_promises_a_test_first_ticket_not_a_split_one():
+    """Intent: #631."""
+    content = (Path(__file__).parents[2] / "commands" / "kata.md").read_text()
+    description = content.splitlines()[1]
+    assert description.startswith("description: Pick a model-labelled ticket, implement it test-first, push it")
+
+
 def test_done_handoff_never_overwrites_a_block_another_session_wrote_since_its_read():
     """Intent: #369."""
     content = (Path(__file__).parents[2] / "commands" / "done.md").read_text()
