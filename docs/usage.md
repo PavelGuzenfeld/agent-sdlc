@@ -237,7 +237,7 @@ does:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: pip install agent-sdlc==0.8.1
+      - run: pip install agent-sdlc==0.8.2
       - run: |
           base=$(git merge-base "origin/${{ github.base_ref }}" HEAD)
           mutation-gate commit-msg --range "$base..HEAD"
