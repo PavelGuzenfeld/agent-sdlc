@@ -25,7 +25,7 @@ memory.
 | Scope creep | 40-line limit without a ticket; one ticket, one branch, one PR |
 | Code bloat | Smallest-change and zero-comment rules; an opt-in `no_comments` check in `mutation-gate`; every added line must kill its mutants |
 | Design notes rotting in the tree | New `.md` files are blocked; intent lives in the tracker |
-| Destructive git | A hook that denies `reset --hard`, `add -A`, force-push |
+| Destructive git | A hook that denies `reset --hard`, `clean -f`, `checkout .`, `add -A`, force-push without `--force-with-lease` |
 | AI tells and leaked identity in commits | `commit-msg` and `no-leaks` hooks |
 
 ## How it fits together
@@ -58,7 +58,7 @@ memory.
  | implement                |  smallest change           [diff-discipline]
  |                          |  no comments, canonical names
  +--------------------------+         [code-clarity] [naming]
-   |  every Bash call: git-guardrail  x reset --hard, add -A, force-push, checkout in the primary worktree
+   |  every Bash call: git-guardrail  x reset --hard, clean -f, checkout ., add -A, force-push without lease, checkout in the primary worktree
    |                   host-exec      host python3/pytest/make run in test_image
    |                   bare-rm-guard  x bare rm/cp/mv
    |                   model-attribution-guard  x AI co-author or "generated with" lines
@@ -182,7 +182,7 @@ them. Setup order, the CI job and the `docs/` allowlist:
 | `rules/` | How to work; synced into a repo with `mutation-gate rules sync` |
 | `commands/` | Slash commands: `/kata`, `/done`, `/grill`, `/rectify` … |
 | `skills/` | On-demand playbooks: `/diagnose`, `/sol-budget`, `/verify-generated-diff` … |
-| `bin/` | Hooks and helpers: `session-preflight.sh`, `git-guardrail.sh`, the `/say` stack. `mutation_gate/host_exec.py` is the host-exec hook |
+| `bin/` | Hooks and helpers: `session-preflight.sh`, `git-guardrail.sh`, `bare-rm-guard.sh`, `model-attribution-guard.sh`, the `/say` stack. `mutation_gate/host_exec.py` and `mutation_gate/edit_lock.py` are the host-exec and edit-lock hooks |
 | `mutation_gate/` | The gate and the `mutation-gate` CLI |
 
 CI runs `scripts/no-leaks.sh` on every PR. It flags emails, RFC1918
