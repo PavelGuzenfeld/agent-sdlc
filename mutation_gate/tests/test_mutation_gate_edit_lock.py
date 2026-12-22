@@ -125,3 +125,29 @@ def test_edit_in_a_worktree_with_no_lock_exits_zero_with_no_output(tmp_path, hom
     worktree = _init_repo(tmp_path / "wt")
     result = _run_hook(home, {"tool_input": {"file_path": str(worktree / "src.py")}})
     assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+@needs_git
+def test_a_nested_file_is_denied_naming_the_worktree_root_not_its_directory(tmp_path, cache):
+    worktree = _init_repo(tmp_path / "wt")
+    (worktree / "pkg").mkdir()
+    _write_lock(cache, worktree, os.getpid())
+    assert f"is mutating {worktree};" in _decide(worktree / "pkg" / "mod.py")
+
+
+@needs_git
+def test_a_linked_worktree_of_a_locked_repo_is_not_denied(tmp_path, cache):
+    main = _init_repo(tmp_path / "main")
+    linked = tmp_path / "linked"
+    subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", "--orphan", "-b", "linked", str(linked)], check=True)
+    _write_lock(cache, main, os.getpid())
+    assert _decide(linked.resolve() / "src.py") is None
+    assert _decide(main / "src.py")
+
+
+@needs_git
+def test_a_notebook_edit_payload_exits_two(tmp_path, home):
+    worktree = _init_repo(tmp_path / "wt")
+    _write_lock(home / ".cache", worktree, os.getpid())
+    result = _run_hook(home, {"tool_input": {"notebook_path": str(worktree / "n.ipynb")}})
+    assert result.returncode == 2
