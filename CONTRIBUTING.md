@@ -37,6 +37,17 @@ message line containing a banned `X` is rejected with `Y` suggested; a
 missing or unset file skips only that check, and a file that exists but
 parses to no mapping refuses the commit rather than passing silently.
 
+The slide deck is `docs/agent-sdlc-deck.html`; the PDF next to it is rendered
+from it. Edit the HTML, render, and commit both:
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/docs:/d" \
+  mcr.microsoft.com/playwright:v1.63.0-noble \
+  sh -c '/ms-playwright/chromium-*/chrome-linux64/chrome --headless --no-sandbox \
+    --disable-gpu --no-pdf-header-footer --print-to-pdf=/d/agent-sdlc-deck.pdf \
+    file:///d/agent-sdlc-deck.html'
+```
+
 See [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for the standard a PR is held to.
 
 No CLA. No DCO sign-off.
