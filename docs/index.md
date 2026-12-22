@@ -140,6 +140,7 @@ Details: [Getting started](getting-started.md) and
 
 | You want to | Read |
 |---|---|
+| See the whole idea in 19 slides | [Slide deck (PDF)](agent-sdlc-deck.pdf) |
 | Install and see it work | [Getting started](getting-started.md) |
 | Go from install to a merged PR, step by step | [Usage](usage.md) |
 | Understand the ideas | [Techniques](techniques.md) |
