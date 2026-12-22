@@ -12,6 +12,8 @@ What runs without you asking, and the scripts behind it.
                            ----> PreToolUse: bare-rm-guard.sh  (can deny)
                            ----> PreToolUse: model-attribution-guard.sh  (can deny)
 
+ agent edits a file     ----> PreToolUse: mutation_gate.edit_lock  (can deny)
+
  git commit
    |-- pre-commit stage ----> rules-check, mutation-gate, no-new-docs
    '-- commit-msg stage ----> commit-msg, diff-discipline, no-leaks
@@ -30,6 +32,7 @@ What runs without you asking, and the scripts behind it.
 | `PreToolUse` (Bash) | `mutation_gate.host_exec` | `hooks/hooks.json` |
 | `PreToolUse` (Bash) | `bare-rm-guard.sh` | `hooks/hooks.json` |
 | `PreToolUse` (Bash) | `model-attribution-guard.sh` | `hooks/hooks.json` |
+| `PreToolUse` (Edit, Write, NotebookEdit) | `mutation_gate.edit_lock` | `hooks/hooks.json` |
 | `Stop` | `say-hook.sh` | `hooks/hooks.json` |
 | `Stop` | `mutation-gate-hook.sh` | `hooks/hooks.json` |
 | `Stop` | `codex-review-hook.sh` | `hooks/hooks.json` |
@@ -101,6 +104,23 @@ only in a repo with a `.mutation-gate.toml`, and never inside a container.
 - It passes through with no `.mutation-gate.toml`, inside a container
   (`/.dockerenv`), and with a config it cannot read, which prints a notice.
 - A denial and a notice are prefixed `host-exec:`.
+
+## edit-lock
+
+A PreToolUse hook on `Edit`, `Write` and `NotebookEdit`
+(`mutation_gate/edit_lock.py`). The gate mutates source in place, so an edit
+made mid-run is lost when the original bytes are restored, or shifts the
+offsets later mutants use.
+
+- It reads the gate's own lock for the file's worktree (the worktree is
+  `git rev-parse --show-toplevel` from the file's directory). While that lock
+  holds a live pid, every file in the worktree, source and tests alike, is
+  denied with exit 2 and a message naming the pid and worktree.
+- It allows a dead pid, no lock, a file outside any git repo, and a lock on
+  another worktree.
+- No exemption for the session that owns the gate, and no wait: the denial is
+  immediate.
+- Known gap: Bash writes and human edits are not stopped.
 
 ## bare-rm-guard
 
