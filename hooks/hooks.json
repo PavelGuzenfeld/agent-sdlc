@@ -58,6 +58,15 @@
             "command": "${CLAUDE_PLUGIN_ROOT}/bin/model-attribution-guard.sh"
           }
         ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONPATH=\"${CLAUDE_PLUGIN_ROOT}\" python3 -P -m mutation_gate.edit_lock"
+          }
+        ]
       }
     ]
   }
