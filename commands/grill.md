@@ -88,6 +88,9 @@ Draft the material in the scratchpad first. Then, in the repo's own tracker:
   with no visible outcome merges into the first step that needs it. A pure
   refactor or migration is the exception: its acceptance line names the
   behaviour that must not change.
+- The first step that touches an external system has a run against the real one
+  in its acceptance line, never saved for a last step; with no real one to run
+  against, getting one is the first step.
 - File one issue per implementation step, each labeled `model:<name>`,
   assigned to `@me`, each linking back to the decision-record issue and
   naming the step it depends on. A step
