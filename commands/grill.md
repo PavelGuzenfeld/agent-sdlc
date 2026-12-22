@@ -83,6 +83,11 @@ Draft the material in the scratchpad first. Then, in the repo's own tracker:
   - **Open questions** — anything left unresolved.
   - **Rejected** — one line per alternative considered and why it lost, so a
     decision is not silently reversed later.
+- Each step is a vertical slice: one thin path from a consumer's entry point to
+  a visible outcome, named in its acceptance line. Never cut by layer. A step
+  with no visible outcome merges into the first step that needs it. A pure
+  refactor or migration is the exception: its acceptance line names the
+  behaviour that must not change.
 - File one issue per implementation step, each labeled `model:<name>`,
   assigned to `@me`, each linking back to the decision-record issue and
   naming the step it depends on. A step
