@@ -229,3 +229,20 @@ def find_proven_mutant(
     if len(matches) != 1 or matches[0].line == waiver.line:
         return None
     return matches[0]
+
+
+_LINE_KEY = re.compile(r"(\s*line\s*=\s*)(\d+)(\s*(?:#.*)?)$")
+
+
+def find_line_keys(toml: str) -> dict[int, Waiver]:
+    """Keyed on the physical row of each `line = N`. Every row shaped like one is renumbered to its
+    negated row and the file reparsed, so a look-alike inside a string never reaches `line`."""
+    rows = toml.split("\n")
+    for number, row in enumerate(rows, 1):
+        if match := _LINE_KEY.match(row):
+            rows[number - 1] = f"{match[1]}-{number}{match[3]}"
+    return {
+        -marked.line: waiver
+        for waiver, marked in zip(parse(toml), parse("\n".join(rows)))
+        if marked.line < 0
+    }

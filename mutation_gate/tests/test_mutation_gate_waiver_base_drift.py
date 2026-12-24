@@ -223,3 +223,145 @@ def test_a_worktree_run_warns_about_an_unstaged_shift(tmp_path, gate):
     _committed(tmp_path, TWINS, _entry(2))
     _edit(tmp_path, SHIFTED)
     assert "now covers different code" in gate("--worktree")
+
+
+def _commit(root, source=None, waiver_toml=None):
+    _edit(root, source, waiver_toml)
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "later")
+
+
+def _shifted_two_commits_ago(root, waiver_toml=None):
+    _committed(root, TWINS, waiver_toml or _entry(2))
+    _commit(root, SHIFTED)
+    _commit(root, SHIFTED + "# unrelated\n")
+
+
+RETARGETED = (
+    "  a.py: waiver at line 2 column 0 now covers different code: was 'second = base + extra', "
+    "now 'first = base + extra' — "
+)
+
+
+@pytest.mark.parametrize("flags", [(), ("--worktree",)])
+def test_a_shift_committed_earlier_is_named_with_its_true_line(tmp_path, gate, flags):
+    _shifted_two_commits_ago(tmp_path)
+    assert RETARGETED + _moved_block(3) in gate(*flags)
+
+
+def test_editing_the_reason_after_the_shift_does_not_reset_the_evidence(tmp_path, gate):
+    _shifted_two_commits_ago(tmp_path)
+    _commit(tmp_path, waiver_toml=_entry(2).replace('"r"', '"reworded"'))
+    assert RETARGETED + _moved_block(3).replace('"r"', '"reworded"') in gate()
+
+
+@pytest.mark.parametrize("source, waiver_toml", [(None, _entry(3)), (SHIFTED + "y = 4\n", _entry(3))])
+def test_a_waiver_rekeyed_in_a_later_commit_is_silent(tmp_path, gate, source, waiver_toml):
+    _shifted_two_commits_ago(tmp_path)
+    _commit(tmp_path, source, waiver_toml)
+    assert "waiver at line" not in gate()
+
+
+def test_a_shift_and_rekey_in_one_commit_is_silent(tmp_path, gate):
+    _committed(tmp_path, TWINS, _entry(1))
+    _commit(tmp_path, SHIFTED, _entry(2))
+    assert "waiver at line" not in gate()
+
+
+def test_an_earlier_commit_that_changed_other_lines_is_silent(tmp_path, gate):
+    _committed(tmp_path, TWINS, _entry(2))
+    _commit(tmp_path, TWINS.replace("z = 3", "z = 4"))
+    assert "waiver at line" not in gate()
+
+
+def test_an_entry_updated_with_its_line_of_code_is_silent(tmp_path, gate):
+    _committed(tmp_path, TWINS, _entry(2))
+    _commit(tmp_path, TWINS.replace("second = base + extra", "second = base * extra"),
+            _entry(2, old="base * extra", new="base / extra"))
+    assert "waiver at line" not in gate()
+
+
+def test_line_text_inside_a_reason_is_not_taken_for_the_line_key(tmp_path, gate):
+    entry = '[[waiver]]\nfile = "a.py"\nreason = """\n[[waiver]]\nline = 2\n"""\n' \
+            'line = 2\nold = "base + extra"\nnew = "base - extra"\n'
+    _shifted_two_commits_ago(tmp_path, entry)
+    _commit(tmp_path, waiver_toml=entry.replace('line = 2\n"""', 'line = 2 \n"""'))
+    assert RETARGETED in gate()
+
+
+@pytest.mark.parametrize("waiver_toml", [
+    'waiver = [{file = "a.py", line = 2, old = "base + extra", new = "base - extra", reason = "r"}]\n',
+    _entry(2).replace("line = 2", '"line" = 2'),
+])
+def test_an_entry_whose_line_key_cannot_be_located_is_silent(tmp_path, gate, waiver_toml):
+    _shifted_two_commits_ago(tmp_path, waiver_toml)
+    assert "waiver at line" not in gate()
+
+
+def test_a_file_renamed_since_the_waiver_was_recorded_is_silent(tmp_path, gate):
+    _committed(tmp_path, TWINS, _entry(2).replace("a.py", "old.py"))
+    _git(tmp_path, "mv", "a.py", "old.py")
+    _git(tmp_path, "commit", "-q", "--amend", "--no-edit")
+    _git(tmp_path, "mv", "old.py", "a.py")
+    _commit(tmp_path, SHIFTED, _entry(2))
+    assert "waiver at line" not in gate()
+
+
+def test_a_shallow_boundary_commit_is_not_the_recording_commit(tmp_path, tmp_path_factory, gate):
+    origin = tmp_path_factory.mktemp("origin")
+    _committed(origin, TWINS, _entry(2))
+    _commit(origin, SHIFTED)
+    _commit(origin, "x = 1\nsecond = base + extra\nfirst = base + extra\n")
+    _git(tmp_path, "clone", "-q", "--depth", "2", origin.as_uri(), ".")
+    assert "waiver at line" not in gate()
+
+
+def test_one_blame_serves_every_waiver_of_a_file(tmp_path, gate, monkeypatch):
+    _shifted_two_commits_ago(tmp_path, _entry(1) + _entry(2))
+    calls, real = [], cli.git
+    monkeypatch.setattr(cli, "git", lambda *a, **k: calls.append(a) or real(*a, **k))
+    gate()
+    assert [a[0] for a in calls].count("blame") == 1
+    assert len([a for a in calls if a[0] == "show"]) == len({a for a in calls if a[0] == "show"})
+
+
+DRIFTED = "a.py: waiver at line 2 column 0 now covers different code"
+
+
+def test_another_files_entry_does_not_hide_the_drifted_one(tmp_path, gate):
+    _shifted_two_commits_ago(tmp_path, _entry(2).replace("a.py", "b.py") + _entry(2))
+    assert DRIFTED in gate()
+
+
+def test_an_entry_recorded_after_the_shift_does_not_hide_the_drifted_one(tmp_path, gate):
+    _shifted_two_commits_ago(tmp_path)
+    _commit(tmp_path, waiver_toml=_entry(1, old="1", new="2") + _entry(2))
+    assert DRIFTED in gate()
+
+
+def test_an_entry_rewritten_in_place_does_not_hide_the_drifted_one(tmp_path, gate):
+    _shifted_two_commits_ago(tmp_path, _entry(1) + _entry(2))
+    _commit(tmp_path, waiver_toml=_entry(1, old="1", new="2") + _entry(2))
+    assert DRIFTED in gate()
+
+
+def test_an_entry_older_than_its_file_does_not_hide_the_drifted_one(tmp_path, gate):
+    _git(tmp_path, "init", "-q")
+    _commit(tmp_path, waiver_toml=_entry(1))
+    _commit(tmp_path, TWINS, _entry(1) + _entry(2))
+    _commit(tmp_path, SHIFTED)
+    assert DRIFTED in gate()
+
+
+def test_history_is_not_read_when_no_entry_of_the_file_is_keyed_on_a_line_alone(tmp_path, gate, monkeypatch):
+    unkeyed = _entry(2, 'text = "second = base + extra"\n') + _entry(9, "uncovered = true\n")
+    _committed(tmp_path, TWINS, unkeyed + _entry(2).replace("a.py", "b.py"))
+    calls, real = [], cli.git
+    monkeypatch.setattr(cli, "git", lambda *a, **k: calls.append(a[0]) or real(*a, **k))
+    gate()
+    assert "blame" not in calls
+
+
+def test_only_entries_with_a_line_key_are_mapped_to_their_rows():
+    keyless = '[[waiver]]\nfile = "a.py"\nold = "base + extra"\nreason = "r"\n'
+    assert waivers.find_line_keys(keyless + _entry(7)) == {7: waivers.parse(_entry(7))[0]}

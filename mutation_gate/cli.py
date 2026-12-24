@@ -10,9 +10,12 @@ repo is a reason to skip, not a refusal.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
+import re
 import select
 import sys
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -22,6 +25,7 @@ from .repo import CACHE_ROOT, CONFIG_NAME, GateError, discover, git, skip_reason
 
 TIMEOUT_FACTOR = 6.0
 STOP_HOOK_PAYLOAD_WAIT_SECONDS = 1.0
+_BLAME_HEADER = re.compile(r"([0-9a-f]{40,}) (\d+) (\d+)")
 
 
 def _emit(line: str = "") -> None:
@@ -47,22 +51,78 @@ def _report_header(repo, staged: bool) -> str:
     return f"reviewed: {head}{dirty} at {stamp}\n"
 
 
-def _base_evidence(repo, rel: str, staged: bool) -> tuple[list, list[str]]:
-    rev = "HEAD" if staged else ""
+def _read_blame(repo) -> dict[int, tuple[str, int, str]]:
+    out = git("blame", "--line-porcelain", "HEAD", "--", waivers.WAIVERS_NAME, cwd=repo.root)
+    blamed = {}
+    for row in out.split("\n"):
+        if header := _BLAME_HEADER.match(row):
+            commit, origin, number = header.groups()
+        elif row.startswith("filename "):
+            blamed[int(number)] = (commit, int(origin), row.removeprefix("filename "))
+    return blamed
+
+
+def _shallow_commits(repo) -> list[str]:
+    path = repo.root / git("rev-parse", "--git-path", "shallow", cwd=repo.root).strip()
+    return path.read_text().split() if path.exists() else []
+
+
+def _recorded_sources(repo, rel: str, wvs, show) -> list[tuple[waivers.Waiver, list[str]]]:
+    """The source as the commit that last set each waiver's `line` saw it. A waiver that commit
+    did not hold as it reads now, reason aside, proves nothing about the line.
+    """
     try:
-        recorded = waivers.parse(git("show", f"{rev}:{waivers.WAIVERS_NAME}", cwd=repo.root))
-        return recorded, git("show", f"{rev}:{rel}", cwd=repo.root).splitlines()
+        head = waivers.find_line_keys(show(f"HEAD:{waivers.WAIVERS_NAME}"))
+        blamed, shallow = _read_blame(repo), _shallow_commits(repo)
+    except (OSError, GateError, ValueError, TypeError, AttributeError):
+        return []
+    keys_at = functools.cache(lambda spec: waivers.find_line_keys(show(spec)))
+    found = []
+    for number, waiver in head.items():
+        if waiver not in wvs:
+            continue
+        try:
+            commit, origin, path = blamed[number]
+            source = show(f"{commit}:{rel}").splitlines()
+            committed = show(f"HEAD:{rel}").splitlines()
+            if commit in shallow or waivers.line_text(source, waiver.line) == waivers.line_text(committed, waiver.line):
+                continue
+            then = keys_at(f"{commit}:{path}")[origin]
+            if replace(then, reason=waiver.reason) != waiver:
+                continue
+        except (KeyError, GateError, ValueError, TypeError, AttributeError):
+            continue
+        found.append((waiver, source))
+    return found
+
+
+def _base_evidence(repo, rel: str, wvs, staged: bool) -> list[tuple[waivers.Waiver, list[str]]]:
+    """(waiver, source it was recorded against), the recording commit ahead of the diff base."""
+    rev = "HEAD" if staged else ""
+    show = functools.cache(lambda spec: git("show", spec, cwd=repo.root))
+    try:
+        recorded = waivers.parse(show(f"{rev}:{waivers.WAIVERS_NAME}"))
+        base_lines = show(f"{rev}:{rel}").splitlines()
     except (GateError, ValueError, TypeError, AttributeError):
-        return [], []
+        return []
+    lined = [w for w in wvs if w.file == rel and w.line and w in recorded
+             and not (w.text or w.uncovered or w.check)]
+    at_recording = _recorded_sources(repo, rel, lined, show) if lined else []
+    return at_recording + [(w, base_lines) for w in recorded]
+
+
+def _find_evidence(evidence, waiver) -> list[str] | None:
+    return next((source for seen, source in evidence if seen == waiver), None)
 
 
 def _move_hint(waiver, moved) -> str:
     return f"moved to line {moved.line}; replace it with:\n{waivers.suggest_moved(waiver, moved)}"
 
 
-def _warn_retargeted_waivers(rel: str, wvs, every, lines, recorded, base_lines) -> None:
+def _warn_retargeted_waivers(rel: str, wvs, every, lines, evidence) -> None:
     for w in wvs:
-        if w.text or w.uncovered or w not in recorded or not any(w.covers(m) for m in every):
+        base_lines = _find_evidence(evidence, w)
+        if w.text or w.uncovered or base_lines is None or not any(w.covers(m) for m in every):
             continue
         source, now = waivers.line_text(base_lines, w.line), waivers.line_text(lines, w.line)
         if source in ("", now):
@@ -91,15 +151,16 @@ def _warn_stale_waivers(repo, rel: str, wvs, staged: bool = True) -> None:
     except (OSError, GateError, ValueError):
         return
     lines = _source_lines(repo, rel)
-    recorded, base_lines = _base_evidence(repo, rel, staged)
-    _warn_retargeted_waivers(rel, wvs, every, lines, recorded, base_lines)
+    evidence = _base_evidence(repo, rel, wvs, staged)
+    _warn_retargeted_waivers(rel, wvs, every, lines, evidence)
     for w in waivers.stale(wvs, rel, every, lines):
         source = waivers.find_text_mismatch_source(w, every, lines)
         if source is not None:
             _emit(f"  {rel}: waiver at line {w.line} column {w.column} matches on every field "
                   f"but text: waiver {w.text!r} vs source {source!r}")
             continue
-        if not w.text and w in recorded and w.old in waivers.line_text(base_lines, w.line):
+        base_lines = _find_evidence(evidence, w)
+        if not w.text and base_lines is not None and w.old in waivers.line_text(base_lines, w.line):
             moved = waivers.find_proven_mutant(w, base_lines, every, lines)
             if moved is not None:
                 _emit(f"  {rel}: waiver at line {w.line} column {w.column} matches no mutant there "
