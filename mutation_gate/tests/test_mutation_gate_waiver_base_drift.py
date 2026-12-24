@@ -200,3 +200,20 @@ def test_a_waiver_stale_on_its_own_unchanged_line_gets_no_move(tmp_path, gate):
     _committed(tmp_path, TWINS, _entry(2, "column = 99\n"))
     err = gate()
     assert "matches no mutant — stale" in err and "moved to line" not in err
+
+
+@pytest.mark.parametrize("flags, warned", [((), True), (("--worktree",), False)])
+def test_a_real_gate_run_warns_against_the_same_base(tmp_path, gate, monkeypatch, capsys, flags, warned):
+    _committed(tmp_path, TWINS, _entry(2))
+    _edit(tmp_path, SHIFTED)
+    _git(tmp_path, "add", "a.py")
+    monkeypatch.setattr(cli.coverage_map, "candidates", lambda repo, rel: [tmp_path / "t.py"])
+    monkeypatch.setattr(cli.coverage_map, "blob_hashes", lambda repo, paths: ["h"])
+    monkeypatch.setattr(cli.coverage_map, "covering_tests", lambda *a: {})
+    monkeypatch.setattr(cli.token, "is_valid", lambda *a: False)
+    monkeypatch.setattr(cli.token, "write", lambda *a: None)
+    monkeypatch.setattr(cli.runner, "baseline_green", lambda *a: 1.0)
+    monkeypatch.setattr(cli.runner, "rerun_unmutated", lambda *a: None)
+    monkeypatch.setattr(cli.runner, "classify", lambda repo, m, *a: cli.runner.Result(m, cli.runner.KILLED, []))
+    assert cli.main(["--file", "a.py", "--no-adversary", *flags]) == 0
+    assert ("moved to line 3" in capsys.readouterr().err) is warned

@@ -279,6 +279,7 @@ def test_real_line_shift_gets_the_stale_after_an_edit_hint(tmp_path, monkeypatch
         "  a.py: waiver at line 1 column 0 matches no mutant "
         "— stale after an edit above it? ('base + extra' => 'base - extra')\n"
     ) in err
+    assert "moved to line" not in err and "[[waiver]]" not in err
 
 
 def test_indentation_only_text_difference_gives_no_warning(tmp_path, monkeypatch, capsys):
@@ -305,6 +306,9 @@ def test_shifted_waiver_is_reported_as_moved_with_an_entry_that_covers_again(tmp
         "which reads 'total = base + extra'; replace the entry only if that is the same code:\n"
     ) in err
     assert (tmp_path / ".mutation-gate-waivers.toml").read_text() == waiver_toml
+    mutant = _mutant(3, column=8)
+    loaded = waivers.load(Repo(root=tmp_path, origin="", remotes=(), config=Config()))
+    assert waived(loaded, mutant, [mutant], SHIFTED_SOURCE.splitlines()) is None
     assert _paste_back(tmp_path, err).strip().splitlines() == [
         "[[waiver]]",
         'reason = "kept \\"as\\" is"',
