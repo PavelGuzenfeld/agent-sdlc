@@ -143,7 +143,8 @@ the drafts and continues; the commit and the SHA report never depend on this ste
 
 Kata's post-merge tail skips this step outright.
 
-Skip this step entirely when every commit this session landed, main's and every
+Skip this step entirely when the scratchpad's `runby-queue.md` holds no open point and no
+decision still to carry out, and every commit this session landed, main's and every
 checkpointed agent's, is on a branch whose PR carries `Closes #N` or the Jira link line `Jira: [KEY-123](<url>)` — the ticket already
 holds the state. An agent branch with no PR open yet fails that test on its own, so a
 live checkpoint almost always forces this step even when main's commit alone would have
@@ -159,7 +160,8 @@ read. Edit fails because the file changed: read it again and redo the edit.
 A block holds only what git cannot: the commit SHA and what landed, the next concrete step,
 anything blocked with the reason, and — one line per checkpointed agent — its branch,
 worktree, SHA and next step. An open PR whose CI went unwatched gets a `CI unwatched` line
-with the PR number. Anything that outlives this thread of work is an issue, not
+with the PR number. Points still open in the scratchpad's `runby-queue.md` go in the block,
+one line each, as do its decisions not carried out. Anything that outlives this thread of work is an issue, not
 a line here — reference those by number and do not restate them.
 Rewrite this lane's block to open items only: drop every line whose issue is closed
 or whose work is merged, then add this session's lines.
