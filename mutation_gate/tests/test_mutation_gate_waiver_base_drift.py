@@ -320,12 +320,13 @@ def test_one_blame_serves_every_waiver_of_a_file(tmp_path, gate, monkeypatch):
     _shifted_two_commits_ago(tmp_path, _entry(1) + _entry(2))
     calls, real = [], cli.git
     monkeypatch.setattr(cli, "git", lambda *a, **k: calls.append(a) or real(*a, **k))
-    gate()
+    err = gate()
+    assert "column 0 matches no mutant there — moved to line 2;" in err and DRIFTED in err
     assert [a[0] for a in calls].count("blame") == 1
     assert len([a for a in calls if a[0] == "show"]) == len({a for a in calls if a[0] == "show"})
 
 
-DRIFTED = "a.py: waiver at line 2 column 0 now covers different code"
+DRIFTED = RETARGETED + _moved_block(3)
 
 
 def test_another_files_entry_does_not_hide_the_drifted_one(tmp_path, gate):
@@ -365,3 +366,19 @@ def test_history_is_not_read_when_no_entry_of_the_file_is_keyed_on_a_line_alone(
 def test_only_entries_with_a_line_key_are_mapped_to_their_rows():
     keyless = '[[waiver]]\nfile = "a.py"\nold = "base + extra"\nreason = "r"\n'
     assert waivers.find_line_keys(keyless + _entry(7)) == {7: waivers.parse(_entry(7))[0]}
+
+
+def test_a_real_staged_run_over_an_unrelated_edit_reports_a_committed_shift(tmp_path, gate, monkeypatch, capsys):
+    _shifted_two_commits_ago(tmp_path)
+    _edit(tmp_path, SHIFTED + "w = 5\n")
+    _git(tmp_path, "add", "a.py")
+    monkeypatch.setattr(cli.coverage_map, "candidates", lambda repo, rel: [tmp_path / "t.py"])
+    monkeypatch.setattr(cli.coverage_map, "blob_hashes", lambda repo, paths: ["h"])
+    monkeypatch.setattr(cli.token, "is_valid", lambda *a: False)
+    monkeypatch.setattr(cli.token, "write", lambda *a: None)
+    monkeypatch.setattr(cli.coverage_map, "covering_tests", lambda *a: {})
+    monkeypatch.setattr(cli.runner, "baseline_green", lambda *a: 1.0)
+    monkeypatch.setattr(cli.runner, "rerun_unmutated", lambda *a: None)
+    monkeypatch.setattr(cli.runner, "classify", lambda repo, m, *a: cli.runner.Result(m, cli.runner.KILLED, []))
+    assert cli.main(["--staged", "--no-adversary"]) == 0
+    assert DRIFTED in capsys.readouterr().err
