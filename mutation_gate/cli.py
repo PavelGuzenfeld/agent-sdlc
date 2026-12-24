@@ -47,7 +47,33 @@ def _report_header(repo, staged: bool) -> str:
     return f"reviewed: {head}{dirty} at {stamp}\n"
 
 
-def _warn_stale_waivers(repo, rel: str, wvs) -> None:
+def _base_evidence(repo, rel: str, staged: bool) -> tuple[list, list[str]]:
+    rev = "HEAD" if staged else ""
+    try:
+        recorded = waivers.parse(git("show", f"{rev}:{waivers.WAIVERS_NAME}", cwd=repo.root))
+        return recorded, git("show", f"{rev}:{rel}", cwd=repo.root).splitlines()
+    except (GateError, ValueError, TypeError, AttributeError):
+        return [], []
+
+
+def _move_hint(waiver, moved) -> str:
+    return f"moved to line {moved.line}; replace it with:\n{waivers.suggest_moved(waiver, moved)}"
+
+
+def _warn_retargeted_waivers(rel: str, wvs, every, lines, recorded, base_lines) -> None:
+    for w in wvs:
+        if w.text or w.uncovered or w not in recorded or not any(w.covers(m) for m in every):
+            continue
+        source, now = waivers.line_text(base_lines, w.line), waivers.line_text(lines, w.line)
+        if source in ("", now):
+            continue
+        warning = (f"  {rel}: waiver at line {w.line} column {w.column} now covers different code: "
+                   f"was {source!r}, now {now!r}")
+        moved = waivers.find_proven_mutant(w, base_lines, every, lines)
+        _emit(warning if moved is None else f"{warning} — {_move_hint(w, moved)}")
+
+
+def _warn_stale_waivers(repo, rel: str, wvs, staged: bool = True) -> None:
     """Say when a recorded decision stopped applying. Reports, never blocks: a stale
     waiver already fails safe, since its mutant comes back as a survivor. What it does
     not do without this is say why (dotfiles#88).
@@ -65,12 +91,28 @@ def _warn_stale_waivers(repo, rel: str, wvs) -> None:
     except (OSError, GateError, ValueError):
         return
     lines = _source_lines(repo, rel)
+    recorded, base_lines = _base_evidence(repo, rel, staged)
+    _warn_retargeted_waivers(rel, wvs, every, lines, recorded, base_lines)
     for w in waivers.stale(wvs, rel, every, lines):
         source = waivers.find_text_mismatch_source(w, every, lines)
         if source is not None:
             _emit(f"  {rel}: waiver at line {w.line} column {w.column} matches on every field "
                   f"but text: waiver {w.text!r} vs source {source!r}")
             continue
+        if not w.text and w in recorded and w.old in waivers.line_text(base_lines, w.line):
+            moved = waivers.find_proven_mutant(w, base_lines, every, lines)
+            if moved is not None:
+                _emit(f"  {rel}: waiver at line {w.line} column {w.column} matches no mutant there "
+                      f"— {_move_hint(w, moved)}")
+                continue
+        else:
+            moved = waivers.find_moved_mutant(w, wvs, every)
+            if moved is not None:
+                target = waivers.line_text(lines, moved.line)
+                _emit(f"  {rel}: waiver at line {w.line} column {w.column} matches no mutant there "
+                      f"— moved to line {moved.line}, which reads {target!r}; replace the entry only if "
+                      f"that is the same code:\n{waivers.suggest_moved(w, moved)}")
+                continue
         _emit(f"  {rel}: waiver at line {w.line} column {w.column} matches no mutant "
               f"— stale after an edit above it? ({w.old!r} => {w.new!r})")
 
@@ -137,7 +179,7 @@ def _gdscript_narrow_tests(repo, rel: str) -> list[str]:
 
 
 def _gate_file(
-    repo, rel: str, lines: set[int], wvs, on_demand: bool = False
+    repo, rel: str, lines: set[int], wvs, on_demand: bool = False, staged: bool = True
 ) -> tuple[bool, list, list]:
     """Returns (blocked, survivors, candidate test paths) for one changed file."""
     cands = coverage_map.candidates(repo, rel)
@@ -169,7 +211,7 @@ def _gate_file(
     lang_cfg = repo.config.for_language(language)
 
     generated = mutants.generate(repo.root, {rel: lines}, repo.config.language)
-    _warn_stale_waivers(repo, rel, wvs)
+    _warn_stale_waivers(repo, rel, wvs, staged)
     if not generated:
         _emit(f"  {rel}: no mutable sites on the changed lines")
         token.write(repo, rel, fp, "no-mutants")
@@ -525,7 +567,7 @@ def _run(repo, args, staged: bool, transcript_path: str | None = None) -> int:
             cands = coverage_map.candidates(repo, rel)
             gen = mutants.generate(repo.root, {rel: lines}, repo.config.language)
             _emit(f"{rel}: {len(cands)} candidate test file(s), {len(gen)} mutant(s)")
-            _warn_stale_waivers(repo, rel, wvs)
+            _warn_stale_waivers(repo, rel, wvs, staged)
             for c in cands:
                 _emit(f"    test  {c.relative_to(repo.root)}")
             for m in gen:
@@ -537,7 +579,7 @@ def _run(repo, args, staged: bool, transcript_path: str | None = None) -> int:
     try:
         for rel, lines in sorted(changed.items()):
             file_blocked, survivors, cands = _gate_file(
-                repo, rel, lines, wvs, on_demand=bool(args.file)
+                repo, rel, lines, wvs, on_demand=bool(args.file), staged=staged
             )
             blocked |= file_blocked
             all_survivors.extend(survivors)

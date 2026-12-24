@@ -91,8 +91,8 @@ def warn(tmp_path, monkeypatch, capsys):
 
 def test_a_drifted_waiver_is_named_in_the_output(warn):
     # The whole point of #88: without this the run says only that a mutant survived.
-    out = warn([_waiver(1)], [_mutant(2)])
-    assert "stale" in out and "line 1" in out
+    out = warn([_waiver(1)], [_mutant(2), _mutant(3)])
+    assert "stale" in out and "line 1" in out and "moved" not in out
 
 
 def test_a_waiver_that_still_matches_produces_no_noise(warn):
