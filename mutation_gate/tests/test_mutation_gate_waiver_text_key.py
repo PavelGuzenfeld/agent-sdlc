@@ -43,7 +43,7 @@ def _dry_run_err(tmp_path, monkeypatch, capsys, source, waiver_toml):
 def test_text_keyed_waiver_survives_lines_inserted_above_it(tmp_path, monkeypatch, capsys):
     source = "x = 1\ny = 2\ntotal = base + extra\n"
     err = _dry_run_err(tmp_path, monkeypatch, capsys, source, _waiver_file(line=1))
-    assert "stale" not in err
+    assert "waiver at line" not in err
 
 
 def test_line_only_waiver_still_goes_stale_when_lines_move(tmp_path, monkeypatch, capsys):
@@ -56,6 +56,7 @@ def test_text_keyed_waiver_with_identical_twins_and_moved_line_is_stale(tmp_path
     source = "x = 1\ny = 2\ntotal = base + extra\ntotal = base + extra\n"
     err = _dry_run_err(tmp_path, monkeypatch, capsys, source, _waiver_file(line=1))
     assert "waiver at line 1" in err and "stale" in err
+    assert "moved to line" not in err
 
 
 def test_text_keyed_waiver_with_identical_twins_uses_line_as_tiebreak(tmp_path, monkeypatch, capsys):
@@ -296,6 +297,7 @@ def test_shifted_waiver_is_reported_as_moved_with_an_entry_that_covers_again(tmp
     waiver_toml = _waiver_file(line=1, text="").replace('reason = "r"', "reason = 'kept \"as\" is'")
     err = _dry_run_err(tmp_path, monkeypatch, capsys, SHIFTED_SOURCE, waiver_toml)
     assert "a.py: waiver at line 1 column 0 matches no mutant there — moved to line 3; replace it with:\n" in err
+    assert (tmp_path / ".mutation-gate-waivers.toml").read_text() == waiver_toml
     assert _paste_back(tmp_path, err).strip().splitlines() == [
         "[[waiver]]",
         'reason = "kept \\"as\\" is"',
@@ -373,4 +375,5 @@ def test_a_moved_waiver_does_not_hide_the_stale_ones_after_it(tmp_path, monkeypa
     gone = _waiver_file(line=2, text="").replace("base - extra", "base ** extra")
     err = _dry_run_err(tmp_path, monkeypatch, capsys, SHIFTED_SOURCE, _waiver_file(line=1, text="") + gone)
     assert "moved to line 3" in err
+    assert "waiver at line 1 column 0 matches no mutant — stale" not in err
     assert "waiver at line 2 column 0 matches no mutant — stale" in err
