@@ -85,13 +85,14 @@ def _ambiguous(entry: dict) -> bool:
 
 def load(repo: Repo) -> list[Waiver]:
     path = repo.root / WAIVERS_NAME
-    if not path.exists():
-        return []
-    with path.open("rb") as fh:
-        try:
-            raw = tomllib.load(fh)
-        except tomllib.TOMLDecodeError as exc:
-            raise ValueError(f"{WAIVERS_NAME}: {exc}") from exc
+    return parse(path.read_text(encoding="utf-8")) if path.exists() else []
+
+
+def parse(toml: str) -> list[Waiver]:
+    try:
+        raw = tomllib.loads(toml)
+    except tomllib.TOMLDecodeError as exc:
+        raise ValueError(f"{WAIVERS_NAME}: {exc}") from exc
     out = []
     for entry in raw.get("waiver", []):
         if not entry.get("reason"):
@@ -196,12 +197,12 @@ def find_text_mismatch_source(
 
 
 def find_moved_mutant(waiver: Waiver, wvs: list[Waiver], every_mutant: list[Mutant]) -> Mutant | None:
-    """None unless one waiver and one mutant share this file and old/new: with a
-    rival on either side, which reason belongs to which site is a guess."""
+    """None on a rival waiver or mutant, where picking is a guess. None with `text`:
+    a unique match reading the same is already covered, so any other reads differently."""
     mutation = (waiver.file, waiver.old, waiver.new)
     matches = [m for m in every_mutant if (m.file, m.old, m.new) == mutation]
     rivals = sum((w.file, w.old, w.new) == mutation for w in wvs)
-    if len(matches) != 1 or rivals != 1 or matches[0].line == waiver.line:
+    if waiver.text or len(matches) != 1 or rivals != 1 or matches[0].line == waiver.line:
         return None
     return matches[0]
 
@@ -210,12 +211,21 @@ def _toml_value(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, default=str).replace("\x7f", "\\u007f")
 
 
-def suggest_moved(waiver: Waiver, mutant: Mutant, text: str) -> str:
-    moved = replace(
-        waiver,
-        line=mutant.line,
-        column=mutant.column if waiver.column else 0,
-        text=text if waiver.text else "",
-    )
+def suggest_moved(waiver: Waiver, mutant: Mutant) -> str:
+    moved = replace(waiver, line=mutant.line, column=mutant.column if waiver.column else 0)
     keys = [f"{f.name} = {_toml_value(getattr(moved, f.name))}" for f in fields(moved) if getattr(moved, f.name)]
     return "\n".join(["[[waiver]]", *keys, ""])
+
+
+def find_proven_mutant(
+    waiver: Waiver, base_lines: list[str], every_mutant: list[Mutant], lines: list[str]
+) -> Mutant | None:
+    """The base text identifies the waived site only while it is unique in the base file."""
+    source = line_text(base_lines, waiver.line)
+    if sum(line.strip() == source for line in base_lines) != 1:
+        return None
+    mutation = (waiver.file, waiver.old, waiver.new, source)
+    matches = [m for m in every_mutant if (m.file, m.old, m.new, line_text(lines, m.line)) == mutation]
+    if len(matches) != 1 or matches[0].line == waiver.line:
+        return None
+    return matches[0]
