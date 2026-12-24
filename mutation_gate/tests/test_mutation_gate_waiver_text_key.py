@@ -2,6 +2,8 @@
 mutant when lines above it move; ambiguity stays a stale warning."""
 
 import contextlib
+from dataclasses import replace
+from datetime import date
 
 import pytest
 
@@ -47,7 +49,7 @@ def test_text_keyed_waiver_survives_lines_inserted_above_it(tmp_path, monkeypatc
 def test_line_only_waiver_still_goes_stale_when_lines_move(tmp_path, monkeypatch, capsys):
     source = "x = 1\ny = 2\ntotal = base + extra\n"
     err = _dry_run_err(tmp_path, monkeypatch, capsys, source, _waiver_file(line=1, text=""))
-    assert "waiver at line 1" in err and "stale" in err
+    assert "waiver at line 1" in err and "moved to line 3" in err
 
 
 def test_text_keyed_waiver_with_identical_twins_and_moved_line_is_stale(tmp_path, monkeypatch, capsys):
@@ -266,7 +268,7 @@ def test_indented_waiver_text_returns_the_loaded_waiver_at_a_nonzero_column(tmp_
 
 
 def test_real_line_shift_gets_the_stale_after_an_edit_hint(tmp_path, monkeypatch, capsys):
-    source = "x = 1\ny = 2\ntotal = base + extra\n"
+    source = "x = 1\ny = 2\ntotal = base + extra\ntotal = base + extra\n"
     err = _dry_run_err(tmp_path, monkeypatch, capsys, source, _waiver_file(line=1, text=""))
     assert (
         "  a.py: waiver at line 1 column 0 matches no mutant "
@@ -278,3 +280,97 @@ def test_indentation_only_text_difference_gives_no_warning(tmp_path, monkeypatch
     waiver_toml = _waiver_file(line=2, text=f'text = """{INDENTED_TEXT}"""\n')
     err = _dry_run_err(tmp_path, monkeypatch, capsys, INDENTED_SOURCE, waiver_toml)
     assert "waiver at line" not in err
+
+
+SHIFTED_SOURCE = f"x = 1\ny = 2\n{SITE}\n"
+AWKWARD_REASON = 'a "quoted" \\ reason\nwith a second line \x7f'
+
+
+def _paste_back(tmp_path, err):
+    entry = "[[waiver]]" + err.partition("[[waiver]]")[2].partition("\n    test ")[0].partition("\n    mut ")[0]
+    (tmp_path / ".mutation-gate-waivers.toml").write_text(entry)
+    return entry
+
+
+def test_shifted_waiver_is_reported_as_moved_with_an_entry_that_covers_again(tmp_path, monkeypatch, capsys):
+    waiver_toml = _waiver_file(line=1, text="").replace('reason = "r"', "reason = 'kept \"as\" is'")
+    err = _dry_run_err(tmp_path, monkeypatch, capsys, SHIFTED_SOURCE, waiver_toml)
+    assert "a.py: waiver at line 1 column 0 matches no mutant there — moved to line 3; replace it with:\n" in err
+    assert _paste_back(tmp_path, err).strip().splitlines() == [
+        "[[waiver]]",
+        'reason = "kept \\"as\\" is"',
+        'file = "a.py"',
+        'old = "base + extra"',
+        'new = "base - extra"',
+        "line = 3",
+    ]
+    assert "waiver at line" not in _dry_run_err(
+        tmp_path, monkeypatch, capsys, SHIFTED_SOURCE, (tmp_path / ".mutation-gate-waivers.toml").read_text()
+    )
+
+
+def test_moved_entry_updates_the_column_and_text_the_waiver_recorded(tmp_path, monkeypatch, capsys):
+    waiver_toml = _waiver_file(line=1, text='column = 99\ntext = """total = other"""\n')
+    err = _dry_run_err(tmp_path, monkeypatch, capsys, SHIFTED_SOURCE, waiver_toml)
+    _paste_back(tmp_path, err)
+    loaded = waivers.load(Repo(root=tmp_path, origin="", remotes=(), config=Config()))
+    assert loaded == [Waiver(reason="r", file="a.py", old="base + extra", new="base - extra", line=3, column=8,
+                             text=SITE)]
+
+
+def test_moved_entry_keeps_a_reason_that_needs_escaping(tmp_path):
+    entry = waivers.suggest_moved(Waiver(reason=AWKWARD_REASON, file="a.py", line=1), _mutant(3), SITE)
+    (tmp_path / ".mutation-gate-waivers.toml").write_text(entry)
+    loaded = waivers.load(Repo(root=tmp_path, origin="", remotes=(), config=Config()))
+    assert loaded[0].reason == AWKWARD_REASON
+
+
+def test_moved_entry_keeps_a_non_ascii_reason_readable():
+    assert "équivalent —" in waivers.suggest_moved(Waiver(reason="équivalent —", line=1), _mutant(3), "")
+
+
+def test_moved_entry_renders_a_reason_toml_parsed_as_a_date():
+    entry = waivers.suggest_moved(Waiver(reason=date(2026, 1, 2), line=1), _mutant(3), "")
+    assert 'reason = "2026-01-02"' in entry
+
+
+@pytest.mark.parametrize("every", [
+    [],
+    [_mutant(3), _mutant(4)],
+    [_mutant(1, column=9), _mutant(3)],
+    [_mutant(1, column=9)],
+    [replace(_mutant(3), new="base * extra")],
+    [replace(_mutant(3), old="base * extra")],
+])
+def test_move_target_is_not_guessed(every):
+    waiver = _waiver(1, column=5)
+    assert waivers.find_moved_mutant(waiver, [waiver], every) is None
+
+
+@pytest.mark.parametrize("line", [2, 4])
+def test_the_only_matching_mutant_above_or_below_is_the_move_target(line):
+    waiver = _waiver(3)
+    assert waivers.find_moved_mutant(waiver, [waiver], [_mutant(line)]) == _mutant(line)
+
+
+@pytest.mark.parametrize("rival_line", [1, 3])
+def test_two_waivers_for_the_same_mutation_have_no_move_target(rival_line):
+    waiver = _waiver(9)
+    assert waivers.find_moved_mutant(waiver, [waiver, _waiver(rival_line)], [_mutant(3)]) is None
+
+
+@pytest.mark.parametrize("other", [
+    replace(_waiver(1), file="b.py"),
+    replace(_waiver(1), new="base * extra"),
+    replace(_waiver(1), old="base * extra"),
+])
+def test_a_waiver_for_another_mutation_does_not_hide_the_move_target(other):
+    waiver = _waiver(9)
+    assert waivers.find_moved_mutant(waiver, [waiver, other], [_mutant(3)]) == _mutant(3)
+
+
+def test_a_moved_waiver_does_not_hide_the_stale_ones_after_it(tmp_path, monkeypatch, capsys):
+    gone = _waiver_file(line=2, text="").replace("base - extra", "base ** extra")
+    err = _dry_run_err(tmp_path, monkeypatch, capsys, SHIFTED_SOURCE, _waiver_file(line=1, text="") + gone)
+    assert "moved to line 3" in err
+    assert "waiver at line 2 column 0 matches no mutant — stale" in err

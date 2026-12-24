@@ -71,6 +71,12 @@ def _warn_stale_waivers(repo, rel: str, wvs) -> None:
             _emit(f"  {rel}: waiver at line {w.line} column {w.column} matches on every field "
                   f"but text: waiver {w.text!r} vs source {source!r}")
             continue
+        moved = waivers.find_moved_mutant(w, wvs, every)
+        if moved is not None:
+            entry = waivers.suggest_moved(w, moved, waivers.line_text(lines, moved.line))
+            _emit(f"  {rel}: waiver at line {w.line} column {w.column} matches no mutant there "
+                  f"— moved to line {moved.line}; replace it with:\n{entry}")
+            continue
         _emit(f"  {rel}: waiver at line {w.line} column {w.column} matches no mutant "
               f"— stale after an edit above it? ({w.old!r} => {w.new!r})")
 

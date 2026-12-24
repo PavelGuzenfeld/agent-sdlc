@@ -7,10 +7,11 @@ an equivalent mutant gets retired from CATALOGUE.
 
 from __future__ import annotations
 
+import json
 import re
 import tomllib
 from fnmatch import fnmatchcase
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
 from .mutants import Mutant
@@ -192,3 +193,29 @@ def find_text_mismatch_source(
             source = line_text(lines, m.line)
             return source if waiver.text and waiver.text != source else None
     return None
+
+
+def find_moved_mutant(waiver: Waiver, wvs: list[Waiver], every_mutant: list[Mutant]) -> Mutant | None:
+    """None unless one waiver and one mutant share this file and old/new: with a
+    rival on either side, which reason belongs to which site is a guess."""
+    mutation = (waiver.file, waiver.old, waiver.new)
+    matches = [m for m in every_mutant if (m.file, m.old, m.new) == mutation]
+    rivals = sum((w.file, w.old, w.new) == mutation for w in wvs)
+    if len(matches) != 1 or rivals != 1 or matches[0].line == waiver.line:
+        return None
+    return matches[0]
+
+
+def _toml_value(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str).replace("\x7f", "\\u007f")
+
+
+def suggest_moved(waiver: Waiver, mutant: Mutant, text: str) -> str:
+    moved = replace(
+        waiver,
+        line=mutant.line,
+        column=mutant.column if waiver.column else 0,
+        text=text if waiver.text else "",
+    )
+    keys = [f"{f.name} = {_toml_value(getattr(moved, f.name))}" for f in fields(moved) if getattr(moved, f.name)]
+    return "\n".join(["[[waiver]]", *keys, ""])
