@@ -11,6 +11,7 @@ Slash commands live in `commands/`. The Claude plugin ships them;
 | `/status` | See open PRs, lanes and gate holds in one report | Nothing |
 | `/done` | Close out a bit of work and hand off to a fresh session | One commit; offers follow-up issues |
 | `/grill` | Resolve an open design question by question | With `plan`: a decision record and step tickets |
+| `/runby` | Settle everything open in the session, one question at a time | Whatever your answers approved |
 | `/goon` | Approve the recommendation just proposed | Whatever that proposal named |
 | `/rectify` | Fix contradictions in a doc against code or other docs | The doc, one conflict at a time |
 | `/complicate` | Map deep refactors and tech debt | Nothing, report only |
@@ -85,6 +86,20 @@ Slash commands live in `commands/`. The Claude plugin ships them;
 
 ```text
 /grill how should the gate handle generated files?
+```
+
+### /runby
+
+- Collects every open question, issue and decision from the session and this
+  lane's handoff, then asks them one at a time, recommended answer first.
+  `/runby <issue, doc or topic>` collects from there instead.
+- Prints the numbered decisions once nothing is open, then carries them out.
+  Points the work raises start another round.
+- `/goon` approves the recommendation for every question queued. "stop" pauses,
+  and `/runby` resumes.
+
+```text
+/runby #42
 ```
 
 ### /goon
