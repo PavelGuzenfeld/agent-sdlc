@@ -217,3 +217,9 @@ def test_a_real_gate_run_warns_against_the_same_base(tmp_path, gate, monkeypatch
     monkeypatch.setattr(cli.runner, "classify", lambda repo, m, *a: cli.runner.Result(m, cli.runner.KILLED, []))
     assert cli.main(["--file", "a.py", "--no-adversary", *flags]) == 0
     assert ("moved to line 3" in capsys.readouterr().err) is warned
+
+
+def test_a_worktree_run_warns_about_an_unstaged_shift(tmp_path, gate):
+    _committed(tmp_path, TWINS, _entry(2))
+    _edit(tmp_path, SHIFTED)
+    assert "now covers different code" in gate("--worktree")
