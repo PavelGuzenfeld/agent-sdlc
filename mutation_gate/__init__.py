@@ -1,3 +1,3 @@
 """Diff-scoped mutation gate. Spec: PavelGuzenfeld/dotfiles#9."""
 
-__version__ = "0.8.3"
+__version__ = "0.8.4"
