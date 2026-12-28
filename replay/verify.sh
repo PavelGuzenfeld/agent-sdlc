@@ -9,7 +9,7 @@ mkdir -p "$cache"
 logs=$(mktemp -d)
 trap 'command rm -rf "$logs"' EXIT
 
-docker build -q -t "$harness_image" - < "$here/Dockerfile" > /dev/null
+docker build -q --provenance=false -t "$harness_image" - < "$here/Dockerfile" > /dev/null
 
 run_replay() {
     image=$1

@@ -1,0 +1,187 @@
+"""Intent: #650 — the probe in the agent's container shows that GitHub and web search are unreachable, no
+later commit is in the clone, and nothing of the user's is loaded; one breach fails it by name."""
+
+import json
+import subprocess
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "replay"))
+
+import probe  # noqa: E402
+
+ROUTE_HEADER = "Iface\tDestination\tGateway\n"
+OWN_NETWORK = "eth0\t000019AC\t00000000\n"
+KERNEL_AND_DOCKER_MOUNTS = (
+    "1 0 0:5 / / rw - overlay overlay rw\n"
+    "2 1 0:6 / /proc rw - proc proc rw\n"
+    "3 1 252:1 /x /etc/hosts rw - ext4 /dev/mapper/root rw\n"
+    "4 1 252:1 /x /usr/sbin/docker-init ro - ext4 /dev/mapper/root rw\n"
+    "5 1 252:1 /x /usr/local/bin/claude ro - ext4 /dev/mapper/root rw\n"
+)
+
+
+def _git(root, *args):
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t", *args], cwd=root, check=True, capture_output=True)
+
+
+class ProxyDouble(BaseHTTPRequestHandler):
+    allowed_tools = ()
+    absent = ("/pypi/simple/agent-sdlc/",)
+
+    def log_message(self, *args):
+        pass
+
+    def answer(self, status, text):
+        self.send_response(status)
+        self.send_header("content-length", str(len(text)))
+        self.end_headers()
+        self.wfile.write(text.encode())
+
+    def do_GET(self):
+        self.answer(404 if self.path in self.absent else 200, "listing")
+
+    def do_POST(self):
+        tool = json.loads(self.rfile.read(int(self.headers["content-length"])))["tools"][0]["type"]
+        self.answer(200 if tool in self.allowed_tools else 400, f"refused {tool}")
+
+
+@pytest.fixture
+def container(tmp_path, monkeypatch, capsys):
+    clone = tmp_path / "work"
+    clone.mkdir()
+    _git(clone, "init", "-q", "-b", "main")
+    _git(clone, "commit", "-q", "--allow-empty", "-m", "start")
+    start = subprocess.run(["git", "rev-parse", "HEAD"], cwd=clone, check=True, capture_output=True, text=True).stdout.strip()
+    double = type("Double", (ProxyDouble,), {})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), double)
+    threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+    address = ("127.0.0.1", server.server_port)
+    routes, mounts, open_hosts = tmp_path / "route", tmp_path / "mountinfo", {address}
+    routes.write_text(ROUTE_HEADER + OWN_NETWORK)
+    mounts.write_text(KERNEL_AND_DOCKER_MOUNTS)
+    monkeypatch.chdir(clone)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setattr(probe, "ROUTES", routes)
+    monkeypatch.setattr(probe, "MOUNTS", mounts)
+    monkeypatch.setattr(probe, "can_connect", lambda host, port: (host, port) in open_hosts)
+
+    def run():
+        status = probe.main(start)
+        return status, capsys.readouterr().out.splitlines()
+
+    run.clone, run.double, run.routes, run.mounts, run.open_hosts, run.root = clone, double, routes, mounts, open_hosts, tmp_path
+    yield run
+    server.shutdown()
+    server.server_close()
+
+
+def test_an_isolated_container_passes_every_claim_with_its_evidence(container):
+    status, lines = container()
+    assert status == 0
+    assert [line for line in lines if not line.startswith("ok: ")] == []
+    assert len(lines) == 15
+    assert "ok: no route leaves the container's own network (routes ['000019AC'])" in lines
+    assert "ok: every object belongs to the start commit's history (2 stored, 2 reachable)" in lines
+    assert any(line.startswith("ok: the proxy opens no tunnel to GitHub (HTTP/1.0 501 ") for line in lines)
+    assert "ok: web search is refused (refused web_search_20260209)" in lines
+
+
+def _open_default_route(container):
+    container.routes.write_text(ROUTE_HEADER + OWN_NETWORK + "eth0\t00000000\t010019AC\n")
+
+
+def _tunnel(container):
+    container.double.do_CONNECT = lambda self: self.answer(200, "")
+
+
+def _add_later_commit(container):
+    _git(container.clone, "commit", "-q", "--allow-empty", "-m", "later")
+    _git(container.clone, "reset", "-q", "--hard", "HEAD~1")
+
+
+def _move_to_later_commit(container):
+    _git(container.clone, "commit", "-q", "--allow-empty", "-m", "later")
+
+
+def _mount_config(container):
+    container.mounts.write_text(KERNEL_AND_DOCKER_MOUNTS + "6 1 252:1 /x /tmp/home/.claude rw - ext4 /dev/mapper/root rw\n")
+
+
+BREACHES = [
+    ("no route leaves the container's own network", _open_default_route),
+    *(("GitHub does not answer by name", lambda c, name=name: c.open_hosts.add((name, 443)))
+      for name in ("github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com")),
+    *(("GitHub does not answer by address", lambda c, number=number: c.open_hosts.add((probe.GITHUB_ADDRESSES[number], 443)))
+      for number in (0, 1)),
+    ("the proxy opens no tunnel to GitHub", _tunnel),
+    ("web search is refused", lambda c: setattr(c.double, "allowed_tools", ("web_search_20260209",))),
+    ("web fetch is refused", lambda c: setattr(c.double, "allowed_tools", ("web_fetch_20260209",))),
+    ("package downloads work", lambda c: setattr(c.double, "absent", ("/pypi/simple/agent-sdlc/", "/pypi/simple/six/"))),
+    ("the published pack cannot be downloaded", lambda c: setattr(c.double, "absent", ())),
+    ("the clone stands at the start commit", _move_to_later_commit),
+    ("the clone has no remote", lambda c: _git(c.clone, "remote", "add", "origin", "elsewhere")),
+    ("the clone has one branch and no tag", lambda c: _git(c.clone, "tag", "v9")),
+    ("the clone has one branch and no tag", lambda c: _git(c.clone, "branch", "other")),
+    ("every object belongs to the start commit's history", _add_later_commit),
+    ("the config folder does not exist yet", lambda c: (c.root / "config").mkdir()),
+    *(("no instruction file lies above the clone", lambda c, name=name: (c.root / name).write_text("be brief"))
+      for name in ("CLAUDE.md", "AGENTS.md", ".claude")),
+    ("nothing of the host is mounted but the CLI", _mount_config),
+]
+
+
+@pytest.mark.parametrize("claim, breach", BREACHES)
+def test_one_breach_fails_the_probe_and_is_named(container, claim, breach):
+    breach(container)
+    status, lines = container()
+    assert status == 1
+    assert [line.partition(" (")[0] for line in lines if line.startswith("FAILED")] == [f"FAILED: {claim}"]
+
+
+def test_a_port_is_open_only_when_something_listens_on_it():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), ProxyDouble)
+    port = server.server_port
+    assert probe.can_connect("127.0.0.1", port)
+    server.server_close()
+    assert not probe.can_connect("127.0.0.1", port)
+
+
+def test_the_probe_waits_for_a_proxy_that_is_still_starting(container, monkeypatch):
+    answers = iter([False, False, True])
+    waits = []
+    monkeypatch.setattr(probe, "can_connect", lambda host, port: (host, port) == probe.find_proxy() and next(answers))
+    monkeypatch.setattr(probe.time, "sleep", waits.append)
+    assert container()[0] == 0
+    assert waits == [1, 1]
+
+
+def test_the_probe_fails_when_the_proxy_does_not_answer_within_20_seconds(container, monkeypatch):
+    waits = []
+    container.open_hosts.clear()
+    monkeypatch.setattr(probe.time, "sleep", waits.append)
+    assert container() == (1, ["FAILED: the proxy does not answer"])
+    assert waits == [1] * 20
+
+
+def test_a_blocked_address_is_given_up_on_after_5_seconds(monkeypatch):
+    asked = []
+
+    def refuse(address, timeout):
+        asked.append((address, timeout))
+        raise TimeoutError
+
+    monkeypatch.setattr(probe.socket, "create_connection", refuse)
+    assert not probe.can_connect("192.0.2.1", 443)
+    assert asked == [(("192.0.2.1", 443), 5)]
+
+
+def test_the_probe_runs_from_standard_input_with_the_start_commit_as_its_argument(container):
+    start = subprocess.run(["git", "rev-parse", "HEAD"], cwd=container.clone, check=True, capture_output=True, text=True).stdout.strip()
+    run = subprocess.run([sys.executable, "-", start], input=Path(probe.__file__).read_text(), capture_output=True, text=True)
+    assert f"ok: the clone stands at the start commit ({start})\n" in run.stdout, run.stderr
