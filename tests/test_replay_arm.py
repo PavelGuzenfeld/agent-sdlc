@@ -106,7 +106,7 @@ def run_ticket(toy):
         done.seen = api.seen
         return done
 
-    run.credential_file, run.start, run.cache = credential_file, start, cache
+    run.credential_file, run.start, run.cache, run.root = credential_file, start, cache, tmp_path
     run.docker_calls = lambda: (tmp_path / "docker.log").read_text().splitlines()
     run.claude_calls = lambda: [json.loads(line) for line in (tmp_path / "claude.jsonl").read_text().splitlines()]
     yield run
@@ -234,10 +234,13 @@ def test_the_agent_container_mounts_only_the_cli_and_has_no_network_but_its_own(
     calls = run_ticket.docker_calls()
     agent = next(call for call in calls if call.startswith("run -d"))
     assert re.findall(r"(?:-v|--volume|--mount)[ =](\S+)", agent) == [f"{run_ticket.cache}/claude-2.1.358:/usr/local/bin/claude:ro"]
-    network = re.search(r"--network (\S+)", agent)[1]
+    network, = re.findall(r"--network[ =](\S+)", agent)
     copied_in = [call for call in calls if call.startswith("cp ") and re.search(r"-agent:\S+$", call)]
     assert len(copied_in) == 1 and re.search(r"/clone \S+-agent:/tmp/work$", copied_in[0])
     assert any(re.match(rf"exec -i -w /tmp/work {network}-agent python3 - {run_ticket.start}$", call) for call in calls)
+    assert [call.split(" claude ")[0] for call in calls if " claude -p " in call] == [
+        f"exec -i -w /tmp/work -e CLAUDE_CODE_OAUTH_TOKEN {network}-agent"
+    ]
     assert f"network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated {network}" in calls
     assert [call for call in calls if call.startswith("network connect")] == [f"network connect bridge {network}-proxy"]
     assert f"rm -f -v {network}-agent {network}-proxy" in calls
@@ -249,7 +252,7 @@ def test_a_failed_probe_stops_the_run_before_any_model_call(run_ticket):
     assert run.returncode == 1
     assert any(" proxy 8080 https://api.anthropic.com " in call for call in run_ticket.docker_calls())
     assert "not isolated, so no model was called" in run.stderr
-    assert run.seen == []
+    assert not (run_ticket.root / "claude.jsonl").exists()
 
 
 @pytest.mark.parametrize("change, message", [
@@ -332,16 +335,25 @@ def prices():
 
 @pytest.mark.parametrize("model, tokens, cost", [
     ("claude-opus-5-6", _tokens(input=1_000_000), "4.000000"),
-    ("claude-opus-5-6", _tokens(cache_write_5m=1_000_000, cache_write_1h=1_000_000), "13.000000"),
-    ("claude-opus-5-6", _tokens(cache_read=1_000_000, output=1_000_000), "20.200000"),
+    ("claude-opus-5-6", _tokens(cache_write_5m=1_000_000), "5.000000"),
+    ("claude-opus-5-6", _tokens(cache_write_1h=1_000_000), "8.000000"),
+    ("claude-opus-5-6", _tokens(cache_read=1_000_000), "0.200000"),
+    ("claude-opus-5-6", _tokens(output=1_000_000), "20.000000"),
     ("claude-haiku-5-5", _tokens(input=60_000, cache_read=40_000, output=1_000_000), "0.506400"),
     ("claude-haiku-5-5", _tokens(input=60_000, cache_read=40_001), "0.032000"),
     ("claude-haiku-5-5", _tokens(cache_write_5m=40_000, cache_write_1h=60_000), "0.017000"),
-    ("claude-haiku-5-5", _tokens(cache_write_5m=1_000_000, cache_write_1h=1_000_000, output=1_000_000), "4.125000"),
+    ("claude-haiku-5-5", _tokens(cache_write_5m=1_000_000), "0.625000"),
+    ("claude-haiku-5-5", _tokens(cache_write_1h=1_000_000), "1.000000"),
+    ("claude-haiku-5-5", _tokens(input=200_000, output=1_000_000), "2.600000"),
 ])
 def test_each_token_type_is_charged_at_its_list_price(prices, model, tokens, cost):
     lines = arm.render_costs([{"outcome": "answered", "calls": [{"model": model, "tokens": tokens}]}], prices)
     assert lines[0].endswith(f", ${cost}")
+
+
+def test_two_short_prompts_are_not_charged_as_one_long_one(prices):
+    call = {"model": "claude-haiku-5-5", "tokens": _tokens(input=60_000)}
+    assert arm.render_costs([{"outcome": "answered", "calls": [call, call]}], prices)[0].endswith(", $0.012000")
 
 
 def test_each_model_has_its_own_line_and_one_without_a_price_is_named_not_free(prices):
