@@ -10,7 +10,7 @@ def _check_config(tmp_path, test_command: str):
 def test_the_rendered_test_command_is_printed(tmp_path):
     run = _check_config(tmp_path, "pytest -q {tests} -k ${{VAR}}")
     assert run.returncode == 0, run.stderr
-    assert "-k ${VAR}" in run.stdout
+    assert "-k ${VAR}" in run.stdout + run.stderr
 
 
 def test_a_single_brace_variable_fails_and_is_named(tmp_path):

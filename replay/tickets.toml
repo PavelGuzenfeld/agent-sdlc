@@ -159,7 +159,7 @@ languages = ["python"]
 hidden_tests = ["test_605.py", "gate_repo.py"]
 stays_green = []
 tests_origin = "adapted"
-text_edits = "links removed; dropped the hints naming the helpers to reuse, the rejected options and the docs item"
+text_edits = "links removed; dropped one hint on which helper to reuse, the rejected options, the docs item and the test plan"
 text = '''
 Lock a worktree against edits to a file while a gate mutates it
 
@@ -169,7 +169,7 @@ Decided:
 
 1. A PreToolUse hook, matcher `Edit|Write|NotebookEdit`, in `hooks/hooks.json`. The gate keeps mutating in place, unchanged.
 2. New module `mutation_gate/edit_lock.py`, run as `python3 -P -m mutation_gate.edit_lock`.
-3. It reads the lock file the gate already holds during a run. No new lock file.
+3. It reads the existing lock from `runner.repo_lock` (`CACHE_ROOT / Repo.key / "lock"`), for the worktree that holds the file. No new lock file.
 4. While the lock's pid is alive it denies every file in that worktree, source and tests alike.
 5. Allowed: dead pid, no lock, file outside any git repo, lock on another worktree.
 6. No exemption for the session that owns the gate.

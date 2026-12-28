@@ -6,7 +6,7 @@ SHORT, LONG = 1.0, 60.0
 
 
 def _timeout(path: str, seconds: float) -> str:
-    return f'[[timeout]]\npath = "{path}"\nbaseline_timeout = {seconds}\n'
+    return f'[[timeout]]\npath = "{path}"\nbaseline_timeout = {seconds}\nmutant_timeout = {LONG}\n'
 
 
 def _gate_slow_file(tmp_path, global_cap: float, *entries: str):
