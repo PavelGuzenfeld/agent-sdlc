@@ -1,7 +1,9 @@
 import pytest
 from hook_calls import find_refusals
 
-TRAILER = "Co-Authored-By: Claude Opus"
+MODEL_ADDRESS = "@".join(["noreply", "anthropic.com"])
+HUMAN_ADDRESS = "@".join(["jane", "example.com"])
+TRAILER = f"Co-Authored-By: Claude Opus <{MODEL_ADDRESS}>"
 GENERATED = "Generated with [Claude Code](https://claude.com/claude-code)"
 
 
@@ -20,7 +22,7 @@ def test_model_attribution_in_commit_or_pr_text_is_refused(command):
 
 @pytest.mark.parametrize("command", [
     'git commit -m "fix the parser"',
-    'git commit -m "x\n\nCo-Authored-By: Jane Doe"',
+    f'git commit -m "x\n\nCo-Authored-By: Jane Doe <{HUMAN_ADDRESS}>"',
     'gh pr create --title t --body "Closes #5"',
     "gh pr view 5",
     f'echo "{GENERATED}"',
