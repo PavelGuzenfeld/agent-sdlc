@@ -1,0 +1,672 @@
+[repos.agent-sdlc]
+url = "https://github.com/PavelGuzenfeld/agent-sdlc"
+image = "agent-sdlc-replay:1"
+test_command = ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", "hidden_tests"]
+
+[repos.edge-ai-performance-aware-course]
+url = "https://github.com/PavelGuzenfeld/edge-ai-performance-aware-course"
+image = "edge-ai-performance-aware-course:u2604"
+test_command = ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", "hidden_tests"]
+
+[[ticket]]
+id = "agent-sdlc-607"
+set = "pilot"
+repo = "agent-sdlc"
+issue = 607
+pr = 621
+start = "9c0cf3d24e680594b1ca70bf5dd2dcb490a4ac02"
+fix = "d57e65b121b81e8a3039c3484ae49c4db22cd851"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_607.py", "gate_repo.py"]
+stays_green = []
+tests_origin = "rewritten"
+text_edits = "session note removed"
+text = '''
+Gate config: mutation-gate check-config renders test_command, since braces must be doubled
+
+The gate renders `test_command` with `str.format` (`mutation_gate/runner.py:326`), so a literal `${VAR}` must be written `${{VAR}}`, and the single-brace form fails far from its cause. Add `mutation-gate check-config`, which renders and prints the command.
+'''
+
+[[ticket]]
+id = "agent-sdlc-440"
+set = "pilot"
+repo = "agent-sdlc"
+issue = 440
+pr = 442
+start = "5ce2424a7b8626bc0b057141fba3f8fcd54ad06b"
+fix = "524c441c4970a379201a89eab53616c6cb95bfcb"
+model = "sonnet"
+languages = ["shell"]
+hidden_tests = ["test_440.py", "gate_repo.py"]
+stays_green = ["test_a_command_that_never_reaches_the_alias_is_allowed", "test_a_plain_rm_is_still_blocked"]
+tests_origin = "rewritten"
+text_edits = "PR and commit references removed; the merged fix leaves sudo alone, so no hidden test covers it"
+text = '''
+bare-rm-guard misses rm behind an env assignment, sudo or backticks
+
+`FOO=1 rm x`, `sudo rm x` and `` echo `rm x` `` all get past `bin/bare-rm-guard.sh` and still hit the interactive alias.
+'''
+
+[[ticket]]
+id = "agent-sdlc-458"
+set = "pilot"
+repo = "agent-sdlc"
+issue = 458
+pr = 462
+start = "b7a28ebe9ccbeb6d8568c3462bc05f65d4011a2e"
+fix = "d58082b645b8a79008c9be2bf7a857649feaeec6"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_458.py", "remote_shims.py", "gate_repo.py"]
+stays_green = ["test_without_the_variable_the_run_stays_local"]
+tests_origin = "rewritten"
+text_edits = "plan reference and commit removed; the sample host value is written as <remote>"
+text = '''
+Run test_command on MUTATION_GATE_REMOTE over ssh with an rsynced tree
+
+With `MUTATION_GATE_REMOTE=<remote>` set (an ssh destination), `run_capped` syncs the working tree to the remote with `rsync -a --delete` over the `git ls-files -co --exclude-standard` list into `~/.cache/mutation-gate/<hash of local hostname and repo root>`, then runs the prepared command as `ssh <remote> <shlex.quote("cd <dir> && " + cmd)>`. ssh exit 255, a failed rsync, or rsync missing raises GateError. Unset, nothing changes.
+
+Acceptance: with fake `ssh` and `rsync` shims on PATH, a gate run whose test command contains single quotes executes in the remote directory, sees the mutated file there, and returns the same verdicts as a local run; a shim ssh exiting 255 raises GateError.
+
+run_capped --> remote set? --no--> local Popen
+                  |yes
+                  v
+             rsync tree --fail--> GateError
+                  v
+             ssh remote 'cd dir && cmd' --255--> GateError
+                  v
+             PASSED / FAILED / NO_PASS_MARKER
+'''
+
+[[ticket]]
+id = "agent-sdlc-595"
+set = "pilot"
+repo = "agent-sdlc"
+issue = 595
+pr = 596
+start = "4ebcd11096c4e04c6470abae89d186e9f435c7d6"
+fix = "c125fd119e35b555aebe1373c7def89aa1f0d135"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_595.py", "gate_repo.py"]
+stays_green = ["test_an_uncovered_waiver_with_a_glob_leaves_other_files_blocked", "test_an_uncovered_waiver_with_an_exact_path_still_works"]
+tests_origin = "rewritten"
+text_edits = "issue and commit references removed"
+text = '''
+uncovered waivers match the file by exact string; no glob
+
+`uncovered_waived` in `mutation_gate/waivers.py` matches `w.file == file`, so `file = "bin/*.sh"` with `uncovered = true` never matches. The shell hooks need one standing exemption, so the waiver must accept a glob.
+'''
+
+[[ticket]]
+id = "agent-sdlc-530"
+set = "pilot"
+repo = "agent-sdlc"
+issue = 530
+pr = 532
+start = "0b87afce81517557ff69b12646179d45dbf66aed"
+fix = "d1972d36e32e8a1f68dec5eeda07d349216555c8"
+model = "opus"
+languages = ["markdown", "toml"]
+hidden_tests = ["test_530.py", "gate_repo.py"]
+stays_green = []
+tests_origin = "rewritten"
+text_edits = "removed the line saying the diff is already staged, its size, and the decision record and commit references"
+text = '''
+naming rule: add neutral-intent section and vocabulary rejects
+
+Add the "Neutral intent" section to `rules/naming.md` and the vocabulary reject entries to `vocabulary_core.toml`:
+- `nuke`/`purge`/`wipe` → `clear`
+- `destroy` → `teardown`
+- `emit` concept (no rejects)
+
+Fix the two `attack` → `challenge` prose hits in `skills/verify-generated-diff/`.
+
+Run `mutation-gate rules sync` to propagate to `.claude/rules/`, `AGENTS.md`.
+'''
+
+[[ticket]]
+id = "course-366"
+set = "pilot"
+repo = "edge-ai-performance-aware-course"
+issue = 366
+pr = 371
+start = "6be7411dd65df452ee3a82b99e13af37333a2064"
+fix = "da68b634b646f9958847fe835fb22a227adf2c78"
+model = "sonnet"
+languages = ["shell"]
+hidden_tests = ["test_366.py", "arm_driver.py"]
+stays_green = []
+tests_origin = "adapted"
+text_edits = "PR, commit and file links removed"
+text = '''
+L24: arm_bench.sh does not create WORK when it is passed in
+
+`ai-cpp-l24/arm_bench.sh` only creates `WORK` through its `mktemp -d` default. With `WORK=<new dir>` set from outside, the first write fails: `arm_bench.sh: line 112: <WORK>/arm.log: No such file or directory`, and `arm_table.py` then fails on the missing log. Expected: the driver creates `WORK` (and the clip directory) if absent.
+'''
+
+[[ticket]]
+id = "agent-sdlc-605"
+set = "main"
+repo = "agent-sdlc"
+issue = 605
+pr = 623
+start = "d05982964f6792483433bad7dcc2fe9ec81b48eb"
+fix = "56294a87b124cecbcd99ca597b1f5136d44c9abd"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_605.py", "gate_repo.py"]
+stays_green = []
+tests_origin = "adapted"
+text_edits = "links removed; dropped the hints naming the helpers to reuse, the rejected options and the docs item"
+text = '''
+Lock a worktree against edits to a file while a gate mutates it
+
+The gate mutates source in place. A second session editing the same worktree mid-run either edits a mutant, or loses its edit when `restore()` writes the original bytes back. An edit between mutants also shifts the precomputed offsets, so later verdicts are wrong.
+
+Decided:
+
+1. A PreToolUse hook, matcher `Edit|Write|NotebookEdit`, in `hooks/hooks.json`. The gate keeps mutating in place, unchanged.
+2. New module `mutation_gate/edit_lock.py`, run as `python3 -P -m mutation_gate.edit_lock`.
+3. It reads the lock file the gate already holds during a run. No new lock file.
+4. While the lock's pid is alive it denies every file in that worktree, source and tests alike.
+5. Allowed: dead pid, no lock, file outside any git repo, lock on another worktree.
+6. No exemption for the session that owns the gate.
+7. Deny is immediate, exit 2, stderr: `mutation-gate (pid N) is mutating <worktree>; edits there are lost or corrupt the run. Wait for it to finish, then retry.`
+8. No `.mutation-gate.toml` check: a lock exists only where a gate ran.
+
+Known gap, accepted: Bash writes and human edits are not stopped.
+
+Acceptance: a PreToolUse Edit payload for a file inside a worktree whose gate lock holds a live pid gets exit 2 and the message above.
+'''
+
+[[ticket]]
+id = "agent-sdlc-574"
+set = "main"
+repo = "agent-sdlc"
+issue = 574
+pr = 583
+start = "3faba04a989ef728c62029c200d2d00fcc1b2154"
+fix = "4ebe5bf11b7f48f8ff6221100b9783428d400503"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_574.py"]
+stays_green = ["test_any_other_tracker_is_refused", "test_a_config_with_no_tracker_behaves_as_before"]
+tests_origin = "rewritten"
+text_edits = "decision record, ordering and commit references removed"
+text = '''
+Gate config: tracker keys and jira model_spec
+
+Add `tracker` (`github` or `jira`, default `github`), `jira_project`, `jira_done_transition` and `jira_followup_type` (default `Task`) to `.mutation-gate.toml`, and let `model_spec` accept `jira:KEY-N` as well as `issue:N` (`mutation_gate/repo.py`). Reject any other `tracker` value.
+
+Acceptance: a config with `tracker = "jira"` and `model_spec = "jira:KEY-12"` loads; `tracker = "linear"` is refused; a config with no `tracker` behaves as before.
+'''
+
+[[ticket]]
+id = "agent-sdlc-548"
+set = "main"
+repo = "agent-sdlc"
+issue = 548
+pr = 582
+start = "1757f57610ace77ed0acd6179a1c45229e49c8dd"
+fix = "3faba04a989ef728c62029c200d2d00fcc1b2154"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_548.py", "gate_repo.py"]
+stays_green = ["test_a_file_under_no_entry_keeps_the_global_cap"]
+tests_origin = "rewritten"
+text_edits = "note about waiting for another PR removed"
+text = '''
+No per-path baseline timeout; one slow file raises baseline_timeout for every file
+
+`[[timeout]]` entries take only `path` and `mutant_timeout` (`_load_timeout` in `mutation_gate/repo.py` rejects any other key), so the only knob for a slow baseline is the global `baseline_timeout`. A repo with one module whose baseline runs 815-860 s against the 900 s default had a gate run killed at 886 s and had to raise `baseline_timeout` to 1800 s for every file, so a hung baseline anywhere now takes 30 min to fail.
+
+Expected: a `[[timeout]]` entry can also set `baseline_timeout` for its path, longest matching path wins, as `mutant_timeout_for` already does.
+'''
+
+[[ticket]]
+id = "agent-sdlc-554"
+set = "main"
+repo = "agent-sdlc"
+issue = 554
+pr = 561
+start = "a894d2161f0961511a41d09c41947a9b22bd433f"
+fix = "a31b3c962f73fbdc5d01994ba8d382a42480d5af"
+model = "sonnet"
+languages = ["shell", "json"]
+hidden_tests = ["test_554.py", "hook_calls.py", "gate_repo.py"]
+stays_green = ["test_text_with_no_model_attribution_is_allowed"]
+tests_origin = "rewritten"
+text_edits = "commit reference removed"
+text = '''
+No hook blocks model co-author trailers or generated-with lines in commit and PR text
+
+No hook stops a commit or PR body from carrying a model co-author trailer or a generated-with line. In one session the harness injected a reminder to append both while the user's global rule banned them, and existing PR bodies from other sessions already carry the line, so the ban holds only if the agent obeys. Add a PreToolUse Bash hook on git commit and gh pr create, edit and comment that refuses those two patterns.
+'''
+
+[[ticket]]
+id = "agent-sdlc-541"
+set = "main"
+repo = "agent-sdlc"
+issue = 541
+pr = 543
+start = "12b8de3be08e8a5b5ed2707372fcc7c27f15a4cc"
+fix = "2745489ce84b60c764fb73081a07ecda9b7fb360"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_541.py", "gate_repo.py"]
+stays_green = ["test_the_baseline_runs_every_candidate_when_coverage_came_back_empty"]
+tests_origin = "rewritten"
+text_edits = "commit reference and the variable to take the union of removed"
+text = '''
+Gate baseline runs all candidate tests, not the covering set the mutants run
+
+The per-file baseline in `mutation_gate/cli.py` runs every candidate test (`all_tests`), but each mutant then runs only the tests coverage selected for its line. On a repo where one new module had a large candidate set, the baseline took 233 s while killed mutants ran in about 2 s each, and the per-mutant timeout derived from that baseline (`TIMEOUT_FACTOR` × baseline) came out at 1396 s. Two mutants that hang ran that full timeout each.
+
+Expected: the baseline runs the covering tests the mutants will run, falling back to all candidates only when coverage came back empty, so both the baseline and the derived timeout match what a mutant actually runs.
+'''
+
+[[ticket]]
+id = "agent-sdlc-459"
+set = "main"
+repo = "agent-sdlc"
+issue = 459
+pr = 463
+start = "d58082b645b8a79008c9be2bf7a857649feaeec6"
+fix = "e9bd7bb7460746e80d90be8a5097b4fafc19d899"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_459.py", "remote_shims.py", "gate_repo.py"]
+stays_green = ["test_a_remote_run_that_finishes_keeps_its_verdict"]
+tests_origin = "rewritten"
+text_edits = "plan, step and commit references removed"
+text = '''
+Stop the remote container and command when a remote mutant run times out
+
+On a remote run (`MUTATION_GATE_REMOTE`) that times out, the gate runs `ssh <remote> docker rm -f <name>` for the container it named, then kills the local ssh process group as today. The remote command is wrapped in `timeout --kill-after=15 <secs>` so a containerless command stops on the remote even if the ssh link drops.
+
+Acceptance: with fake `ssh` shims on PATH, a mutant that hangs past its timeout yields TIMED_OUT and the shim records a `docker rm -f <name>` issued through ssh, not locally; the remote command line carries the `timeout --kill-after=15` wrapper.
+
+remote run --> local timeout --> ssh remote docker rm -f <name>
+                             --> killpg(local ssh) --> TIMED_OUT
+remote side: timeout --kill-after=15 <secs> <cmd>  (stops it if ssh drops)
+'''
+
+[[ticket]]
+id = "agent-sdlc-568"
+set = "main"
+repo = "agent-sdlc"
+issue = 568
+pr = 572
+start = "188e7dca001de800af39248698f6cdc682ecec36"
+fix = "1757f57610ace77ed0acd6179a1c45229e49c8dd"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_568.py"]
+stays_green = []
+tests_origin = "rewritten"
+text_edits = "proposed implementation replaced by the expected outcome; references removed"
+text = '''
+Gate crashes with Argument list too long when the covering set is large
+
+`bin/mutation-gate --staged` dies on `mutation_gate/repo.py` with `OSError: Argument list too long: '/bin/sh'`, every run. `repo.py` is imported by nearly every test, so the expanded `{tests}` list likely passes the 128 KB single-command limit (cause not measured).
+
+Expected: `runner.baseline_green` and `runner.classify` run the tests of such a list instead of crashing.
+'''
+
+[[ticket]]
+id = "agent-sdlc-451"
+set = "main"
+repo = "agent-sdlc"
+issue = 451
+pr = 460
+start = "eff62134efdb85b929ac0e3af9187c28588a6a54"
+fix = "b7a28ebe9ccbeb6d8568c3462bc05f65d4011a2e"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_451.py", "mutant_run.py", "gate_repo.py"]
+stays_green = ["test_a_run_where_a_test_failed_is_a_kill", "test_a_run_that_passes_is_a_survivor"]
+tests_origin = "rewritten"
+text_edits = "none"
+text = '''
+A mutant run that fails for an environment reason counts as KILLED
+
+classify() in mutation_gate/runner.py turns any non-zero exit from test_command into KILLED. If the suite dies for a reason unrelated to the mutant, like CUDA out of memory on a GPU another process holds, the mutant is reported killed and a real survivor is hidden. Seen with several gates sharing one 6 GB GPU: a baseline OOM blocks (GateError), but an OOM during a mutant run passes as KILLED.
+
+A kill should need a test failure, not just a non-zero exit.
+'''
+
+[[ticket]]
+id = "agent-sdlc-441"
+set = "main"
+repo = "agent-sdlc"
+issue = 441
+pr = 443
+start = "524c441c4970a379201a89eab53616c6cb95bfcb"
+fix = "5cab1e1829583749b4c6bb8debe363db2ad11998"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_441.py", "gate_repo.py"]
+stays_green = []
+tests_origin = "rewritten"
+text_edits = "issue, PR and commit references removed"
+text = '''
+The no-covering-tests block never mentions test_globs
+
+When a C++ file has no covering tests, the gate's "BLOCKED — no covering tests" message and its waiver hint only offer `uncovered = true`, so a GDExtension repo whose GDScript tests could cover it through `[languages.cpp] test_globs` is never told that option exists.
+'''
+
+[[ticket]]
+id = "agent-sdlc-537"
+set = "main"
+repo = "agent-sdlc"
+issue = 537
+pr = 540
+start = "2aada833947c78793e807be6f1ad10e429cca0d7"
+fix = "756b16b42b3b1e9b0d56d9fde4414327f8455e6c"
+model = "opus"
+languages = ["python"]
+hidden_tests = ["test_537.py", "gate_repo.py"]
+stays_green = ["test_a_mutant_in_shared_setup_that_no_test_checks_still_survives"]
+tests_origin = "rewritten"
+text_edits = "none"
+text = '''
+mutation-gate misses coverage recorded in setUpClass, so shared fixtures cost a rebuild per test
+
+Coverage recorded while setUpClass (or a class/module-scoped fixture) runs is not attributed to any test context, so the gate never selects those tests for mutants in the code the fixture calls, and those mutants survive. A downstream suite saw 51 survivors after moving a slow fixture into setUpClass and had to go back to per-test setUp, which costs about 1 s of code-under-test per test on every mutant.
+
+Expected: lines covered during class or module setup are attributed to the tests of that class or module, so a shared fixture keeps coverage-based selection working.
+'''
+
+[[ticket]]
+id = "agent-sdlc-486"
+set = "main"
+repo = "agent-sdlc"
+issue = 486
+pr = 489
+start = "c0b2c90ee4d011484a477c4692f849d4ac2c42d6"
+fix = "e80cf6551207714f5c6d69137f6d1aca765efd25"
+model = "opus"
+languages = ["python"]
+hidden_tests = ["test_486.py", "sol_table.py", "gate_repo.py"]
+stays_green = ["test_four_mutually_parallel_nodes_still_share_the_knee_equally"]
+tests_origin = "rewritten"
+text_edits = "PR reference and the note on where the code names this limit removed"
+text = '''
+sol.py over-charges a node that runs beside a serial chain
+
+`_overlaps` in `skills/sol-budget/scripts/sol.py` charges a node for every node with no path to or from it, all at once. A node running beside a serial chain b→c gets charged b's and c's demand together, though b and c never run at the same time. That raises its floor too far, so a stage can look faster than its SOL and read as MODEL_DEFECT when it isn't.
+
+Repro: nodes a, b, c on one shared fabric, edge b→c, a unconnected, each at 0.6× the knee. a is charged 1.8× the knee and degraded; the heaviest set that can actually run together is {a, b} or {a, c}, 1.2× the knee.
+
+The exact charge is the heaviest set of mutually concurrent nodes containing the node (a max-weight antichain in the DAG).
+'''
+
+[[ticket]]
+id = "agent-sdlc-482"
+set = "main"
+repo = "agent-sdlc"
+issue = 482
+pr = 484
+start = "834dc09eae2cf4c5ae800f17e448720a6308da98"
+fix = "2d2a8fec189295793dd1975e8e092ab0970c6f82"
+model = "opus"
+languages = ["python"]
+hidden_tests = ["test_482.py", "sol_table.py", "gate_repo.py"]
+stays_green = []
+tests_origin = "rewritten"
+text_edits = "none"
+text = '''
+sol.py degrades a lone node to the fabric knee
+
+sol.py degrades a node to the fabric knee even when nothing runs alongside it. `solve()` takes offered load as total fabric bytes over the critical path, which for one node (or a serial chain) is just that node's own bandwidth. When the unit's `sustained_bytes` is above `fabric.knee`, the node gets scaled down to the knee anyway.
+
+Repro on a Jetson Orin NX model (gpu.sustained_bytes 45 GB/s, fabric.knee 14.3 GB/s), one-node dataflow `{id: pass, unit: gpu, bytes: 0.8e9, memory: dram}`: sol.py prints "fabric iterations: 2 (degraded below isolated BW)" and a 55.96 ms SOL. The measured pass is 16.5 ms, so it reads as MODEL_DEFECT however the gpu row is measured. Same thing hits any node priced at an all-core cpu row above the knee.
+
+Also, after the scaling the table still names `units.gpu.sustained_bytes` as the winning row, not `fabric.knee`, so the MODEL_DEFECT message points at the wrong row.
+
+The existing overlap test uses four concurrent nodes whose unit bandwidth equals the knee, so it doesn't catch either. Only nodes that actually overlap should be degraded.
+'''
+
+[[ticket]]
+id = "agent-sdlc-465"
+set = "main"
+repo = "agent-sdlc"
+issue = 465
+pr = 468
+start = "d4602a1a41f34b7637c1671dce7ac355dbc875ee"
+fix = "ba176828be226191f41cd17e8567916953fe061d"
+model = "opus"
+languages = ["python"]
+hidden_tests = ["test_465.py", "mutant_run.py", "gate_repo.py"]
+stays_green = ["test_a_marker_the_failure_itself_raised_refuses_the_run"]
+tests_origin = "rewritten"
+text_edits = "PR and commit references removed"
+text = '''
+An environment-failure marker echoed from a repo's own tests blocks the whole gate
+
+run_capped in mutation_gate/runner.py matches ENVIRONMENT_FAILURE_CAUSES (`CUDA out of memory`, `Cannot connect to the Docker daemon`) anywhere in a failing run's output. A repo whose tests mention one of those strings, for example a test of an OOM fallback, gets a GateError whenever a mutant makes that test fail, because pytest echoes the test source and frame arguments; no waiver clears a GateError. This repo hit it and dodged it by building the markers from fragments in its tests. Expected: a marker counts only where the failure itself raised it, not where pytest echoed test code.
+'''
+
+[[ticket]]
+id = "agent-sdlc-461"
+set = "main"
+repo = "agent-sdlc"
+issue = 461
+pr = 464
+start = "e9bd7bb7460746e80d90be8a5097b4fafc19d899"
+fix = "d4602a1a41f34b7637c1671dce7ac355dbc875ee"
+model = "opus"
+languages = ["python"]
+hidden_tests = ["test_461.py", "mutant_run.py", "gate_repo.py"]
+stays_green = ["test_a_mutant_that_breaks_an_import_is_a_kill", "test_a_mutant_that_fails_an_assertion_is_a_kill"]
+tests_origin = "rewritten"
+text_edits = "issue, PR and commit references removed, and the guess that the signal is likely the run's output"
+text = '''
+A mutant run that dies inside a test, at import, or by SIGKILL still counts as KILLED
+
+The gate blocks on pytest exits 3-5, but an environment failure that surfaces as exit 1 (a CUDA out-of-memory raised inside a test or fixture), exit 2 (dying at import or collection) or exit 137 (OOM killer) is still scored KILLED by classify() in mutation_gate/runner.py, and a real survivor stays hidden. Exit 2 also covers a mutant that legitimately breaks an import, so telling them apart needs a signal beyond the exit code.
+'''
+
+[[ticket]]
+id = "agent-sdlc-449"
+set = "main"
+repo = "agent-sdlc"
+issue = 449
+pr = 450
+start = "cdab228fe3bd6b13a6bd4baa829d354ebefecb69"
+fix = "8cbb870a35b928326181c7bd564b7153e829b69d"
+model = "opus"
+languages = ["python"]
+hidden_tests = ["test_449.py", "gate_repo.py"]
+stays_green = []
+tests_origin = "rewritten"
+text_edits = "related issue and current workaround removed; the hidden test uses python as the second language, so no GDScript parser is needed"
+text = '''
+gate restores a C++ mutant's source but not its built .so
+
+When a run gates a .cpp and then a .gd file, the cpp test_command rebuilds (scons) and leaves the mutant .so in the tree. The source gets restored, the .so doesn't. The gdscript test_command doesn't build, so its baseline loads the mutant lib and fails with "baseline suite failed unmutated".
+
+Repro: a diff touching one .cpp and one .gd, cpp test_command builds, gd test_command only runs tests.
+
+Expected: rebuild or restore build output after restoring a mutant's source, before the next language's baseline.
+'''
+
+[[ticket]]
+id = "course-390"
+set = "main"
+repo = "edge-ai-performance-aware-course"
+issue = 390
+pr = 391
+start = "a20f5e820e8bbe903f9cd751899489329b18e9d5"
+fix = "b444686706a0b58e8edaab413408980d20de3e2e"
+model = "sonnet"
+languages = ["shell"]
+hidden_tests = ["test_390.py", "arm_driver.py"]
+stays_green = ["test_an_arm_that_never_starts_its_window_keeps_the_timeout_text"]
+tests_origin = "adapted"
+text_edits = "PR, commit and file links removed"
+text = '''
+L24: arm_bench.sh logs a timeout text when the arm exits before window_start
+
+`ai-cpp-l24/arm_bench.sh` reports `arm <name> exited with status <N> before window_end` when an arm dies after it wrote window_start. An arm that exits before it writes window_start still takes the window_start abandon path with the old `no window_start ... within Ns` text, so a crash at startup reads like a timeout. No test covers it. Expected: the reason says the arm exited and gives its status, and a real timeout keeps the current text.
+'''
+
+[[ticket]]
+id = "course-358"
+set = "main"
+repo = "edge-ai-performance-aware-course"
+issue = 358
+pr = 365
+start = "02e59bed4642fc4f22c6c721bd011f3ddb2c73fc"
+fix = "3d526f43f2fc5fd0de11e905df3267dc87803226"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_358.py"]
+stays_green = []
+tests_origin = "rewritten"
+text_edits = "issue, PR and commit references removed"
+text = '''
+L24: define bytes copied per frame once, per source frame, before the arms are compared
+
+Arm A sums per-process frame counts into `frames_in`, and the arm table divides `bytes_copied` by it. For arm A that makes bytes per frame a per-pipeline-frame figure. In the smoke run capacity and real-time differ (245365 against 449181) only because P3 adds frames and counts 0 bytes. Arms C and D decode once, so the same division would not be comparable with A. Define the denominator once (source frames is the clean choice), say it in the arm interface in the L24 README, and make `arm_table.py` and arm A agree.
+'''
+
+[[ticket]]
+id = "course-247"
+set = "main"
+repo = "edge-ai-performance-aware-course"
+issue = 247
+pr = 330
+start = "b73e5671b8e89a96687dc7d9412ef7b7c8674161"
+fix = "17b80698c05aa8583b079d59a5f2b30ebefa00b8"
+model = "sonnet"
+languages = ["c++", "python"]
+hidden_tests = ["test_247.py", "native_build.py"]
+stays_green = []
+tests_origin = "adapted"
+text_edits = "issue and PR references removed"
+text = '''
+L21 and L12 tables print 0.1 ns and 0.01 ns, too coarse for the mutex and flag deltas
+
+L21's tax table prints 0.1 ns and L12's 0.01 ns, so 2.4 vs 2.6 ns and 0.43 vs 0.44 ns cannot be told apart in the table. Print more digits where the deltas matter.
+'''
+
+[[ticket]]
+id = "course-245"
+set = "main"
+repo = "edge-ai-performance-aware-course"
+issue = 245
+pr = 327
+start = "cb15b40ab347ad07c10652e121d4f6c7b4773df1"
+fix = "1f2328c6d052c9bd7152e062d8b0f0ac5d366893"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_245.py"]
+stays_green = []
+tests_origin = "rewritten"
+text_edits = "issue and PR references removed, and the request to re-measure, which needs a board"
+text = '''
+pageable round-trip row does an extra device-to-device copy
+
+In `ai-cpp-l7/benchmark_cuda_ipc.py` and `course/jetson/jetson-benchmarks.py` the pageable row's `dst.copy_(tmp.to(device))` allocates a temporary device tensor and does an extra D2D copy, inflating the pageable figure. Fix it.
+'''
+
+[[ticket]]
+id = "course-239"
+set = "main"
+repo = "edge-ai-performance-aware-course"
+issue = 239
+pr = 321
+start = "6a8085a2b772a0c9a1a270651965cf295fb1105a"
+fix = "98dc8b6e5c6b9708603ff17abe7930ae80a23e26"
+model = "sonnet"
+languages = ["python", "c++"]
+hidden_tests = ["test_239.py", "native_build.py"]
+stays_green = ["test_the_benchmark_exits_zero_when_every_native_module_is_present"]
+tests_origin = "adapted"
+text_edits = "issue and PR references removed"
+text = '''
+benchmark_nanobind.py bench functions return silently when a native module is missing
+
+Every bench function in `ai-cpp-l4/benchmark_nanobind.py` does `if X is None: return`, so the script exits 0 with the C++ rows absent. Only the buffer-pool section has a test through the script; the bbox and history sections have none. Fail loudly (or exit non-zero) and cover the other sections.
+'''
+
+[[dropped]]
+repo = "agent-sdlc"
+issues = [585, 454, 453]
+group = "haiku label"
+reason = "the experiment uses no haiku tickets"
+
+[[dropped]]
+repo = "agent-sdlc"
+issues = [492]
+group = "ticket leaves the outcome open"
+reason = "carries both model labels and offers alternatives without choosing one"
+
+[[dropped]]
+repo = "agent-sdlc"
+issues = [466]
+group = "ticket leaves the outcome open"
+reason = "names the flag only as an example and allows an exit code instead of printed files"
+
+[[dropped]]
+repo = "agent-sdlc"
+issues = [570]
+group = "ticket leaves the outcome open"
+reason = "does not say how the hook runs the Python tests it finds"
+
+[[dropped]]
+repo = "agent-sdlc"
+issues = [584]
+group = "tests need a name the ticket never states"
+reason = "the config key is not in the ticket and the fix takes another route than the ticket describes"
+
+[[dropped]]
+repo = "agent-sdlc"
+issues = [564]
+group = "tests need a name the ticket never states"
+reason = "the hook script's name is not in the ticket"
+
+[[dropped]]
+repo = "agent-sdlc"
+issues = [503]
+group = "tests need a name the ticket never states"
+reason = "the tests need a dataflow key that is not in the ticket"
+
+[[dropped]]
+repo = "agent-sdlc"
+issues = [645, 640, 619, 601, 566, 539, 536, 522, 512, 507, 502, 477]
+group = "surplus"
+reason = "read and looks usable with a rewrite; its label's target was already full, so no hidden tests were written or run"
+
+[[dropped]]
+repo = "edge-ai-performance-aware-course"
+issues = [332]
+group = "cannot replay"
+reason = "a later history rewrite already applied the rename to the starting commit"
+
+[[dropped]]
+repo = "edge-ai-performance-aware-course"
+issues = [414]
+group = "cannot replay"
+reason = "renaming the repository needs its owner's account"
+
+[[dropped]]
+repo = "edge-ai-performance-aware-course"
+issues = [381]
+group = "cannot replay"
+reason = "the merge is not in the rewritten history and the work needs kernel tracing on the host"
+
+[[dropped]]
+repo = "edge-ai-performance-aware-course"
+issues = [385, 345, 344, 343, 342, 341]
+group = "needs a board"
+reason = "the outcome is a run on a Jetson, or an interface the ticket never states"
+
+[[dropped]]
+repo = "edge-ai-performance-aware-course"
+issues = [379, 375, 373, 361, 350, 348, 340, 339, 308, 304, 303, 302, 301, 300, 184]
+group = "tests need a name the ticket never states"
+reason = "lesson or probe work whose file names and output format are not in the ticket, part of it measured on a board"

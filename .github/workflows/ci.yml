@@ -59,7 +59,7 @@ jobs:
           echo "$sha256  $build/gdscript.tgz" | sha256sum -c -
           tar -xzf "$build/gdscript.tgz" -C "$build"
           cc -shared -fPIC -I "$build/package/src" "$build/package/src/parser.c" "$build/package/src/scanner.c" -o "$dest"
-      - run: pytest -q mutation_gate/tests
+      - run: pytest -q mutation_gate/tests tests/test_replay_verify.py
       - run: git config --global --add safe.directory "$PWD" && mutation-gate check-config
 
   install:
