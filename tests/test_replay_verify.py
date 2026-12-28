@@ -125,6 +125,7 @@ def test_a_raises_check_that_saw_no_exception_counts_as_a_failed_assertion(repla
 def test_every_parameter_of_a_stays_green_test_is_covered_by_its_name(replay):
     source = GREETS + "import pytest\n" "@pytest.mark.parametrize('n', [1, 2])\ndef test_counts(n): assert n\n"
     run = replay(replay.ticket(source, '["test_counts"]'))
+    assert run.returncode == 0, run.stdout
     assert "toy-1: OK (start: 1 failed, 2 passed; fix: 3 passed)" in run.stdout
 
 
@@ -188,7 +189,10 @@ def test_the_list_holds_6_pilot_and_20_main_tickets_with_every_recorded_field():
     assert {t["model"] for t in tickets} == {"sonnet", "opus"}
     for ticket in tickets:
         assert re.fullmatch("[0-9a-f]{40}", ticket["start"]) and re.fullmatch("[0-9a-f]{40}", ticket["fix"])
+        assert ticket["start"] != ticket["fix"]
         assert ticket["pr"] and ticket["languages"] and ticket["tests_origin"] and ticket["text_edits"]
+        assert ticket["text"].strip() and ticket["repo"] in listing["repos"]
+        assert f"test_{ticket['issue']}.py" in ticket["hidden_tests"]
         assert all((REPLAY / "hidden_tests" / ticket["repo"] / name).is_file() for name in ticket["hidden_tests"])
 
 
@@ -212,3 +216,11 @@ def test_a_report_gives_each_test_its_status_and_a_one_line_message_of_at_most_2
         "broken": harness.TestResult("error", "no fixture"),
         "skips": harness.TestResult("skipped", ""),
     }
+
+
+def test_each_of_the_71_screened_tickets_is_either_kept_or_dropped_with_a_reason():
+    listing = tomllib.loads((REPLAY / "tickets.toml").read_text())
+    dropped = [(entry["repo"], issue) for entry in listing["dropped"] for issue in entry["issues"]]
+    kept = [(ticket["repo"], ticket["issue"]) for ticket in listing["ticket"]]
+    assert len(kept + dropped) == len(set(kept + dropped)) == 71
+    assert all(entry["group"] and entry["reason"] for entry in listing["dropped"])
