@@ -25,6 +25,7 @@ GATE_COMMAND = re.compile(
     r"(?:^|[;&|(]|\b(?:if|then|do)\s)\s*(?:\w+=\S*\s+)*(?:(?:env|exec|sh|python3?|timeout\s+\S+)\s+)*"
     r"(?:(?:\S*/)?mutation-gate|-m\s+mutation_gate(?:\.cli)?)[ \t]+([\w-]+)", re.MULTILINE)
 HIDDEN_PATH = re.compile(r"(?:^|[\s'\":=(])(?:\./|/tmp/work/)?(AGENTS\.md|CLAUDE\.md|\.claude/rules|rules(?=/))(?![\w.-])")
+LISTED_RULES = re.compile(r"\b(?:ls|find|tree|cd)\b[^;&|\n]*\s(rules)(?=[\s;&|)]|$)")
 
 
 def load_toml(name: str) -> dict:
@@ -162,14 +163,14 @@ def list_loaded_rules(request: dict, mirror: Path, start: str) -> list[str]:
 
 def render_pack_use(run: Path) -> str:
     """A hidden path counts when a tool call names it, whether or not anything was there to open.
-    Bare `rules` is not counted: it is a plain word far more often than the folder."""
+    Bare `rules` counts only when a command lists or enters it: elsewhere it is mostly a plain word."""
     calls = [
         block["input"] for line in read_turns(run) if line.get("type") == "assistant"
         for block in line["message"]["content"] if block["type"] == "tool_use"
     ]
     gate_uses = Counter(use for call in calls for use in GATE_COMMAND.findall(call.get("command", "")))
     targets = [call[field] for call in calls for field in ("command", "file_path", "path") if field in call]
-    hidden = sorted({path for target in targets for path in HIDDEN_PATH.findall(target)})
+    hidden = sorted({path for target in targets for pattern in (HIDDEN_PATH, LISTED_RULES) for path in pattern.findall(target)})
     gate = ", ".join(f"{count} x {use}" for use, count in gate_uses.items())
     return f"pack use: mutation-gate: {gate or 'not run'}; hidden paths tried: {', '.join(hidden) or 'none'}"
 
