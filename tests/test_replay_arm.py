@@ -181,12 +181,13 @@ def test_a_run_that_hits_the_token_cap_is_not_solved_and_its_tokens_still_count(
     assert len(run_ticket.claude_calls()) == 1
 
 
-def test_the_agent_runs_with_a_pinned_effort_and_no_rules(run_ticket):
-    run_ticket(FIX, DONE)
-    call = run_ticket.claude_calls()[0]
+@pytest.mark.parametrize("number, session_option", [(0, "--session-id"), (1, "--resume")])
+def test_every_call_to_the_agent_has_a_pinned_model_and_effort_and_no_rules(run_ticket, number, session_option):
+    run_ticket(LOOK, DONE, DONE)
+    call = run_ticket.claude_calls()[number]
     assert call["args"][:-1] == [
         "-p", "--model", "claude-sonnet-5-6", "--dangerously-skip-permissions", "--strict-mcp-config",
-        "--disallowedTools", "WebSearch,WebFetch", "--output-format", "stream-json", "--verbose", "--session-id",
+        "--disallowedTools", "WebSearch,WebFetch", "--output-format", "stream-json", "--verbose", session_option,
     ]
     wanted = {
         "CLAUDE_CODE_EFFORT_LEVEL": "medium", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
