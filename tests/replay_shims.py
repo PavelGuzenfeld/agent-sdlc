@@ -112,6 +112,7 @@ def claude(*args):
     failed = False
     try:
         while (block := ask_model(args[args.index("--model") + 1], messages))["type"] == "tool_use":
+            print(json.dumps({"type": "assistant", "message": {"content": [block]}}))
             subprocess.run(block["input"]["command"], shell=True, check=True, stdout=subprocess.DEVNULL)
             messages += [{"role": "assistant", "content": [block]}, {"role": "user", "content": "ok"}]
         messages.append({"role": "assistant", "content": [block]})

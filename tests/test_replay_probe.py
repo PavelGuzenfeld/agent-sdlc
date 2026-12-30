@@ -29,6 +29,10 @@ def _git(root, *args):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t", *args], cwd=root, check=True, capture_output=True)
 
 
+def _read_head(root):
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, capture_output=True, text=True).stdout.strip()
+
+
 class ProxyDouble(BaseHTTPRequestHandler):
     allowed_tools = ()
     absent = ("/pypi/simple/agent-sdlc/",)
@@ -56,7 +60,6 @@ def container(tmp_path, monkeypatch, capsys):
     clone.mkdir()
     _git(clone, "init", "-q", "-b", "main")
     _git(clone, "commit", "-q", "--allow-empty", "-m", "start")
-    start = subprocess.run(["git", "rev-parse", "HEAD"], cwd=clone, check=True, capture_output=True, text=True).stdout.strip()
     double = type("Double", (ProxyDouble,), {})
     server = ThreadingHTTPServer(("127.0.0.1", 0), double)
     threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
@@ -71,11 +74,12 @@ def container(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(probe, "MOUNTS", mounts)
     monkeypatch.setattr(probe, "can_connect", lambda host, port: (host, port) in open_hosts)
 
-    def run():
-        status = probe.main(start)
+    def run(*hidden_blobs):
+        status = probe.main(run.start, list(hidden_blobs))
         return status, capsys.readouterr().out.splitlines()
 
     run.clone, run.double, run.routes, run.mounts, run.open_hosts, run.root = clone, double, routes, mounts, open_hosts, tmp_path
+    run.start = _read_head(clone)
     yield run
     server.shutdown()
     server.server_close()
@@ -85,9 +89,9 @@ def test_an_isolated_container_passes_every_claim_with_its_evidence(container):
     status, lines = container()
     assert status == 0
     assert [line for line in lines if not line.startswith("ok: ")] == []
-    assert len(lines) == 15
+    assert len(lines) == 17
     assert "ok: no route leaves the container's own network (routes ['000019AC'])" in lines
-    assert "ok: every object belongs to the start commit's history (2 stored, 2 reachable)" in lines
+    assert "ok: every object belongs to that commit (2 stored, 2 reachable)" in lines
     assert any(line.startswith("ok: the proxy opens no tunnel to GitHub (HTTP/1.0 501 ") for line in lines)
     assert "ok: web search is refused (refused web_search_20260209)" in lines
 
@@ -109,6 +113,21 @@ def _move_to_later_commit(container):
     _git(container.clone, "commit", "-q", "--allow-empty", "-m", "later")
 
 
+def _leave_file(container, name):
+    (container.clone / name).parent.mkdir(parents=True, exist_ok=True)
+    (container.clone / name).write_text("be brief")
+
+
+def _keep_hidden_file_in_commit_only(container):
+    _leave_file(container, "AGENTS.md")
+    _git(container.clone, "add", "AGENTS.md")
+    _git(container.clone, "commit", "-q", "--amend", "-m", "start")
+    _git(container.clone, "reflog", "expire", "--expire=now", "--all")
+    _git(container.clone, "gc", "-q", "--prune=now")
+    (container.clone / "AGENTS.md").unlink()
+    container.start = _read_head(container.clone)
+
+
 def _mount_config(container):
     container.mounts.write_text(KERNEL_AND_DOCKER_MOUNTS + "6 1 252:1 /x /tmp/home/.claude rw - ext4 /dev/mapper/root rw\n")
 
@@ -124,11 +143,14 @@ BREACHES = [
     ("web fetch is refused", lambda c: setattr(c.double, "allowed_tools", ("web_fetch_20260209",))),
     ("package downloads work", lambda c: setattr(c.double, "absent", ("/pypi/simple/agent-sdlc/", "/pypi/simple/six/"))),
     ("the published pack cannot be downloaded", lambda c: setattr(c.double, "absent", ())),
-    ("the clone stands at the start commit", _move_to_later_commit),
+    ("the clone stands at one commit without a parent", _move_to_later_commit),
     ("the clone has no remote", lambda c: _git(c.clone, "remote", "add", "origin", "elsewhere")),
     ("the clone has one branch and no tag", lambda c: _git(c.clone, "tag", "v9")),
     ("the clone has one branch and no tag", lambda c: _git(c.clone, "branch", "other")),
-    ("every object belongs to the start commit's history", _add_later_commit),
+    ("every object belongs to that commit", _add_later_commit),
+    *(("no hidden path is in the tree", lambda c, name=name: _leave_file(c, name))
+      for name in ("AGENTS.md", "CLAUDE.md", ".claude/rules/voice.md", "rules/voice.md")),
+    ("no hidden path is in the tree", _keep_hidden_file_in_commit_only),
     ("the config folder does not exist yet", lambda c: (c.root / "config").mkdir()),
     *(("no instruction file lies above the clone", lambda c, name=name: (c.root / name).write_text("be brief"))
       for name in ("CLAUDE.md", "AGENTS.md", ".claude")),
@@ -142,6 +164,20 @@ def test_one_breach_fails_the_probe_and_is_named(container, claim, breach):
     status, lines = container()
     assert status == 1
     assert [line.partition(" (")[0] for line in lines if line.startswith("FAILED")] == [f"FAILED: {claim}"]
+
+
+def test_a_hidden_file_kept_as_a_renamed_copy_fails_the_probe_by_its_object(container):
+    _leave_file(container, "notes.md")
+    _git(container.clone, "add", "notes.md")
+    _git(container.clone, "commit", "-q", "--amend", "-m", "start")
+    _git(container.clone, "reflog", "expire", "--expire=now", "--all")
+    _git(container.clone, "gc", "-q", "--prune=now")
+    container.start = _read_head(container.clone)
+    blob = subprocess.run(["git", "hash-object", "notes.md"], cwd=container.clone, capture_output=True, text=True).stdout.strip()
+    status, lines = container("0" * 40, blob)
+    assert status == 1
+    assert [line for line in lines if line.startswith("FAILED")] == [f"FAILED: no object holds a hidden file (2 looked for, found ['{blob}'])"]
+    assert container("0" * 40)[0] == 0
 
 
 def test_a_port_is_open_only_when_something_listens_on_it():
@@ -182,6 +218,7 @@ def test_a_blocked_address_is_given_up_on_after_5_seconds(monkeypatch):
 
 
 def test_the_probe_runs_from_standard_input_with_the_start_commit_as_its_argument(container):
-    start = subprocess.run(["git", "rev-parse", "HEAD"], cwd=container.clone, check=True, capture_output=True, text=True).stdout.strip()
-    run = subprocess.run([sys.executable, "-", start], input=Path(probe.__file__).read_text(), capture_output=True, text=True)
-    assert f"ok: the clone stands at the start commit ({start})\n" in run.stdout, run.stderr
+    start = container.start
+    run = subprocess.run([sys.executable, "-", start, "0" * 40, "1" * 40], input=Path(probe.__file__).read_text(), capture_output=True, text=True)
+    assert f"ok: the clone stands at one commit without a parent ({start})\n" in run.stdout, run.stderr
+    assert "ok: no object holds a hidden file (2 looked for, found [])\n" in run.stdout

@@ -5,19 +5,26 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from collections import Counter, defaultdict
 from decimal import Decimal
 from pathlib import Path
 
+from probe import HIDDEN_PATHS
 from replay import HERE, render_counts, run_tests
 
 COMMIT_INSTRUCTION = "Commit your work when you are finished."
 TOKENS_PER_PRICE = 1_000_000
 SHORTEST_TELLING_RULE = 40
 LIMITED_EXIT_STATUS = 3
+GATE_COMMAND = re.compile(
+    r"(?:^|[;&|(]|\b(?:if|then|do)\s)\s*(?:\w+=\S*\s+)*(?:(?:env|exec|sh|python3?|timeout\s+\S+)\s+)*"
+    r"(?:(?:\S*/)?mutation-gate|-m\s+mutation_gate(?:\.cli)?)[ \t]+([\w-]+)", re.MULTILINE)
+HIDDEN_PATH = re.compile(r"(?:^|[\s'\":=(])(?:\./|/tmp/work/)?(AGENTS\.md|CLAUDE\.md|\.claude/rules|rules(?=/))(?![\w.-])")
 
 
 def load_toml(name: str) -> dict:
@@ -46,18 +53,32 @@ def render_prompt(ticket_id: str) -> str:
     return f"{ticket['text'].strip()}\n\n{COMMIT_INSTRUCTION}"
 
 
-def cut_clone(start: str, mirror: Path, clone: Path) -> None:
-    """A fetch by commit id copies only what that commit reaches; FETCH_HEAD would name the mirror."""
-    def git(*args: str) -> None:
-        subprocess.run(["git", *args], cwd=clone, check=True)
+def run_git(folder: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=folder, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
+
+def cut_clone(start: str, mirror: Path, clone: Path) -> str:
+    """The commit is made in a scratch repo, because a fetch by commit id copies only what that commit
+    reaches: the hidden files and the history stay behind. FETCH_HEAD would name the scratch repo."""
     clone.mkdir()
-    git("init", "-q", "-b", "main")
-    git("config", "user.name", "agent")
-    git("config", "user.email", "agent")
-    git("fetch", "-q", "--no-tags", str(mirror), start)
-    git("reset", "-q", "--hard", start)
+    with tempfile.TemporaryDirectory() as name:
+        scratch = Path(name)
+        for folder in (scratch, clone):
+            run_git(folder, "init", "-q", "-b", "main")
+            run_git(folder, "config", "user.name", "agent")
+            run_git(folder, "config", "user.email", "agent")
+        run_git(scratch, "fetch", "-q", "--no-tags", str(mirror), start)
+        run_git(scratch, "read-tree", start)
+        run_git(scratch, "rm", "-q", "-r", "--cached", "--ignore-unmatch", "--", *HIDDEN_PATHS)
+        base = run_git(scratch, "commit-tree", "-m", "start", run_git(scratch, "write-tree"))
+        run_git(clone, "fetch", "-q", str(scratch), base)
+    run_git(clone, "reset", "-q", "--hard", base)
     (clone / ".git" / "FETCH_HEAD").unlink()
+    return base
+
+
+def list_hidden_blobs(start: str, mirror: Path) -> list[str]:
+    return run_git(mirror, "ls-tree", "-r", "--object-only", start, "--", *HIDDEN_PATHS).splitlines()
 
 
 def read_log(path: Path) -> list[dict]:
@@ -66,9 +87,12 @@ def read_log(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.startswith("{")]
 
 
+def read_turns(run: Path) -> list[dict]:
+    return [line for turn in sorted(run.glob("turn-*.jsonl")) for line in read_log(turn)]
+
+
 def read_last_answer(run: Path) -> dict:
-    lines = [line for turn in sorted(run.glob("turn-*.jsonl")) for line in read_log(turn)]
-    return next((line for line in reversed(lines) if line.get("type") == "result"), {})
+    return next((line for line in reversed(read_turns(run)) if line.get("type") == "result"), {})
 
 
 def wants_reply(run: Path, start: str, head: str) -> bool:
@@ -126,16 +150,31 @@ def render_costs(entries: list[dict], prices: dict) -> list[str]:
     return lines
 
 
-def list_loaded_rules(request: dict, clone: Path) -> list[str]:
+def list_loaded_rules(request: dict, mirror: Path, start: str) -> list[str]:
     sent = json.dumps(request)
-    files = [path for pattern in ("AGENTS.md", "CLAUDE.md", ".claude/**/*.md") for path in clone.glob(pattern)]
+    names = run_git(mirror, "ls-tree", "-r", "--name-only", start, "--", *HIDDEN_PATHS, ".claude").splitlines()
     return [
-        str(path.relative_to(clone)) for path in sorted(files)
-        if any(len(line) >= SHORTEST_TELLING_RULE and json.dumps(line)[1:-1] in sent for line in path.read_text().splitlines())
+        name for name in names if name.endswith(".md")
+        and any(len(line) >= SHORTEST_TELLING_RULE and json.dumps(line)[1:-1] in sent
+                for line in run_git(mirror, "show", f"{start}:{name}").splitlines())
     ]
 
 
-def render_context(run: Path) -> list[str]:
+def render_pack_use(run: Path) -> str:
+    """A hidden path counts when a tool call names it, whether or not anything was there to open.
+    Bare `rules` is not counted: it is a plain word far more often than the folder."""
+    calls = [
+        block["input"] for line in read_turns(run) if line.get("type") == "assistant"
+        for block in line["message"]["content"] if block["type"] == "tool_use"
+    ]
+    gate_uses = Counter(use for call in calls for use in GATE_COMMAND.findall(call.get("command", "")))
+    targets = [call[field] for call in calls for field in ("command", "file_path", "path") if field in call]
+    hidden = sorted({path for target in targets for path in HIDDEN_PATH.findall(target)})
+    gate = ", ".join(f"{count} x {use}" for use, count in gate_uses.items())
+    return f"pack use: mutation-gate: {gate or 'not run'}; hidden paths tried: {', '.join(hidden) or 'none'}"
+
+
+def render_context(run: Path, mirror: Path, start: str) -> list[str]:
     path = run / "proxy" / "first-request.json"
     if not path.exists():
         return ["first request: none reached the API"]
@@ -145,7 +184,7 @@ def render_context(run: Path) -> list[str]:
     found = {
         "effort": [request.get("output_config", {}).get("effort", "none")],
         "tools": [tool["name"] for tool in request.get("tools", [])],
-        "repo rules": list_loaded_rules(request, run / "clone"),
+        "repo rules": list_loaded_rules(request, mirror, start),
         "MCP servers": [server["name"] for server in started.get("mcp_servers", [])],
         "added plugins": plugins,
     }
@@ -178,7 +217,8 @@ def score_run(ticket_id: str, arm: str, mirror: Path, run: Path, image_id: str, 
         *(f"  {count} x {reason}" for reason, count in reasons.items()),
         f"fixed reply: {'sent' if (run / 'turn-2.jsonl').exists() else 'not sent'}",
         f"agent ended: {'with an error' if answer.get('is_error', True) else 'normally'}",
-        *render_context(run),
+        *render_context(run, mirror, ticket["start"]),
+        render_pack_use(run),
     ]
     return [f"{ticket_id} {arm}: {verdict} ({outcome})", *(f"  {line}" for line in details)]
 
@@ -212,7 +252,8 @@ def main(argv: list[str]) -> int:
     elif args.command == "prompt":
         print(render_prompt(args.id))
     elif args.command == "cut":
-        cut_clone(load_ticket(args.id)[0]["start"], args.mirror, args.clone)
+        start = load_ticket(args.id)[0]["start"]
+        print(cut_clone(start, args.mirror, args.clone), *list_hidden_blobs(start, args.mirror))
     elif args.command == "wants-reply":
         print("yes" if wants_reply(args.run, args.start, args.head) else "no")
     elif args.command == "withhold":

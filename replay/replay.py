@@ -45,7 +45,9 @@ def run_tests(ticket: dict, test_command: list[str], commit: str, mirror: Path,
         subprocess.run(["git", "clone", "-q", "--no-checkout", str(mirror), str(checkout)], check=True)
         subprocess.run(["git", "checkout", "-q", commit], cwd=checkout, check=True)
         if patch and patch.stat().st_size:
-            subprocess.run(["git", "apply", str(patch)], cwd=checkout, check=True)
+            applied = subprocess.run(["git", "apply", str(patch)], cwd=checkout, capture_output=True, text=True)
+            if applied.returncode:
+                raise RuntimeError(f"the agent's diff does not apply to the full repo at {commit}: {' '.join(applied.stderr.split())}")
         tests = checkout / "hidden_tests"
         tests.mkdir()
         for name in ticket["hidden_tests"]:

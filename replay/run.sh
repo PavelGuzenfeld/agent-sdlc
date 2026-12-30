@@ -56,7 +56,8 @@ claude=$cache/claude-$version
 echo "$checksum  $claude" | sha256sum -c --quiet -
 chmod 755 "$claude"
 
-run_arm "$harness_image" cut "$id" "$cache/$repo.git" "$run/clone"
+run_arm "$harness_image" cut "$id" "$cache/$repo.git" "$run/clone" > "$run/cut"
+read -r base hidden_blobs < "$run/cut"
 run_arm "$harness_image" prompt "$id" > "$run/prompt"
 
 withhold_login() {
@@ -95,7 +96,7 @@ docker run -d --init --name "$name-agent" --network "$name" --user "$(id -u):$(i
 docker cp -q -a "$run/clone" "$name-agent:$work"
 docker exec -w "$work" "$name-agent" git update-index -q --refresh
 
-docker exec -i -w "$work" "$name-agent" python3 - "$start" < "$here/probe.py" > "$run/probe.txt" || {
+docker exec -i -w "$work" "$name-agent" python3 - "$base" $hidden_blobs < "$here/probe.py" > "$run/probe.txt" || {
     docker logs "$name-proxy" >&2
     cat "$run/probe.txt" >&2
     echo "run: the container is not isolated, so no model was called" >&2
@@ -116,12 +117,12 @@ ask_agent() {
 
 ask_agent 1 --session-id "$session" < "$run/prompt"
 head=$(docker exec -w "$work" "$name-agent" git rev-parse HEAD)
-reply=$(run_arm "$harness_image" wants-reply "$run" "$start" "$head")
+reply=$(run_arm "$harness_image" wants-reply "$run" "$base" "$head")
 if [ "$reply" = yes ]; then
     echo "$fixed_reply" | ask_agent 2 --resume "$session"
 fi
 
-docker exec -w "$work" "$name-agent" git diff --binary --no-ext-diff --no-textconv "$start" HEAD > "$run/agent.patch"
+docker exec -w "$work" "$name-agent" git diff --binary --no-ext-diff --no-textconv "$base" HEAD > "$run/agent.patch"
 docker cp -q -a "$name-agent:/tmp/home/.claude" "$run/config"
 docker stop -t 600 "$name-proxy" > /dev/null
 withhold_login

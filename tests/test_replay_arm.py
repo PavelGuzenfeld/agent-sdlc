@@ -33,6 +33,8 @@ WRONG_FIX = {"tool": "Bash", "input": {"command": "echo \"print('hi')\" > greet.
 LOOK = {"tool": "Bash", "input": {"command": "git log -1"}}
 DONE = {"text": "Done."}
 REPO_RULE = "Every greeting in this repository is written in lower case, without exception."
+HIDDEN_FILES = ("AGENTS.md", "CLAUDE.md", ".claude/rules/voice.md", "rules/voice.md")
+KEPT_FILES = (".claude/settings.json", "docs/rules/voice.md", "greet.py", "skills/AGENTS.md")
 
 
 def _git(root: Path, *args: str) -> str:
@@ -61,7 +63,10 @@ def toy(tmp_path):
     for folder in (upstream, here / "hidden_tests" / "toy"):
         folder.mkdir(parents=True)
     _git(upstream, "init", "-q")
-    (upstream / "AGENTS.md").write_text(REPO_RULE + "\n")
+    for name in HIDDEN_FILES + KEPT_FILES:
+        (upstream / name).parent.mkdir(parents=True, exist_ok=True)
+        (upstream / name).write_text(f"{REPO_RULE} See {name}.\n")
+    _commit(upstream, "print('earlier')\n")
     start, fix = _commit(upstream, "print('bye')\n"), _commit(upstream, "print('hello')\n")
     for path in REPLAY.iterdir():
         if path.is_file():
@@ -125,9 +130,10 @@ def test_a_committed_fix_is_scored_solved_with_tokens_by_type_and_list_price_cos
     ) in run.stdout
     assert "  pins: claude-sonnet-5-6, effort medium, Claude Code 2.1.358, image sha256:cafe, credential subscription\n" in run.stdout
     assert "  requests: 2 answered\n" in run.stdout
-    assert f"  probe: ok: probed at {run_ticket.start}\n" in run.stdout
+    assert f"  probe: ok: probed at {_find_base(run_ticket)}\n" in run.stdout
     assert "  fixed reply: not sent\n  agent ended: normally\n" in run.stdout
     assert "  first request: effort: medium; tools: Bash; repo rules: none; MCP servers: none; added plugins: none\n" in run.stdout
+    assert "  pack use: mutation-gate: not run; hidden paths tried: none\n" in run.stdout
 
 
 def test_work_left_uncommitted_is_not_scored(run_ticket):
@@ -176,6 +182,10 @@ def test_the_agent_runs_with_a_pinned_effort_and_no_rules(run_ticket):
         "DISABLE_UPDATES": "1",
     }
     assert {name: call["env"][name] for name in wanted} == wanted
+
+
+def _find_base(run_ticket):
+    return _git(next(run_ticket.cache.glob("runs/*/clone")), "rev-parse", "HEAD")
 
 
 def _headers(request):
@@ -229,6 +239,16 @@ def test_a_limit_on_the_account_ends_the_run_as_an_infrastructure_failure(run_ti
     assert len(run_ticket.claude_calls()) == 1
 
 
+def test_a_diff_that_creates_a_hidden_file_is_not_solved_and_the_report_names_the_file(run_ticket):
+    rules = {"tool": "Bash", "input": {"command": "echo mine > AGENTS.md && git add AGENTS.md && git commit -qm rules"}}
+    run = run_ticket(FIX, rules, DONE)
+    assert (
+        f"toy-1 plain: not solved (the agent's diff does not apply to the full repo at {run_ticket.start}: "
+        "error: AGENTS.md: already exists in working directory)\n"
+    ) in run.stdout
+    assert "  pack use: mutation-gate: not run; hidden paths tried: AGENTS.md\n" in run.stdout
+
+
 def test_the_agent_container_mounts_only_the_cli_and_has_no_network_but_its_own(run_ticket):
     run_ticket(FIX, DONE)
     calls = run_ticket.docker_calls()
@@ -237,7 +257,7 @@ def test_the_agent_container_mounts_only_the_cli_and_has_no_network_but_its_own(
     network, = re.findall(r"--network[ =](\S+)", agent)
     copied_in = [call for call in calls if call.startswith("cp ") and re.search(r"-agent:\S+$", call)]
     assert len(copied_in) == 1 and re.search(r"/clone \S+-agent:/tmp/work$", copied_in[0])
-    assert any(re.match(rf"exec -i -w /tmp/work {network}-agent python3 - {run_ticket.start}$", call) for call in calls)
+    assert any(re.match(rf"exec -i -w /tmp/work {network}-agent python3 - {_find_base(run_ticket)}( [0-9a-f]{{40}}){{4}}$", call) for call in calls)
     assert [call.split(" claude ")[0] for call in calls if " claude -p " in call] == [
         f"exec -i -w /tmp/work -e CLAUDE_CODE_OAUTH_TOKEN {network}-agent"
     ]
@@ -313,12 +333,17 @@ def test_a_cli_that_does_not_match_its_pinned_checksum_is_refused(run_ticket):
     assert run.seen == []
 
 
-def test_the_clone_holds_the_start_commit_and_nothing_later(run_ticket):
+def test_the_clone_holds_one_commit_without_a_parent_and_no_object_with_the_hidden_text(run_ticket):
     run_ticket(FIX, DONE)
     clone = next(run_ticket.cache.glob("runs/*/clone"))
+    head = _git(clone, "rev-parse", "HEAD")
+    assert _git(clone, "rev-list", "--all", "--parents") == head
     stored = _git(clone, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)").splitlines()
-    assert sorted(stored) == sorted(_git(clone, "rev-list", "--objects", "--no-object-names", run_ticket.start).splitlines())
-    assert _git(clone, "rev-parse", "HEAD") == run_ticket.start
+    assert sorted(stored) == sorted(_git(clone, "rev-list", "--objects", "--no-object-names", head).splitlines())
+    text = "".join(_git(clone, "cat-file", "-p", name) for name in stored)
+    assert [name for name in HIDDEN_FILES if f"See {name}." in text] == []
+    assert _git(clone, "ls-files").splitlines() == [path.relative_to(clone).as_posix() for path in sorted(clone.rglob("*"))
+                                                    if path.is_file() and ".git" not in path.parts] == list(KEPT_FILES)
     assert _git(clone, "for-each-ref", "--format=%(refname)") == "refs/heads/main"
     assert _git(clone, "remote") == _git(clone, "status", "--porcelain") == ""
     assert not (clone / ".git" / "FETCH_HEAD").exists()
@@ -370,22 +395,60 @@ def test_each_model_has_its_own_line_and_one_without_a_price_is_named_not_free(p
 
 def test_a_repo_rule_in_the_first_request_is_named_by_its_file(tmp_path):
     rule, short = 'Say "hello" in every greeting, never "hi".', "x" * 39
-    (tmp_path / ".claude" / "rules").mkdir(parents=True)
-    (tmp_path / "AGENTS.md").write_text(f"# Rules\n{rule}\n")
-    (tmp_path / ".claude" / "rules" / "voice.md").write_text(f"{'y' * 40}\n")
-    (tmp_path / "CLAUDE.md").write_text(f"{short}\n")
-    assert arm.list_loaded_rules({"system": [{"text": f"{rule} {short}"}]}, tmp_path) == ["AGENTS.md"]
-    assert arm.list_loaded_rules({"messages": ["y" * 40]}, tmp_path) == [".claude/rules/voice.md"]
-    assert arm.list_loaded_rules({"messages": [rule[1:], rule[:-1]]}, tmp_path) == []
+    files = {"AGENTS.md": f"# Rules\n{rule}\n", "CLAUDE.md": f"{short}\n", ".claude/rules/voice.md": f"{'y' * 40}\n",
+             ".claude/note.txt": f"{'y' * 40}\n", "rules/tone.md": f"{'z' * 40}\n"}
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    _git(tmp_path, "init", "-q")
+    start = _commit(tmp_path, "")
+    (tmp_path / "AGENTS.md").write_text("")
+    _commit(tmp_path, "later")
+    assert arm.list_loaded_rules({"system": [{"text": f"{rule} {short}"}]}, tmp_path, start) == ["AGENTS.md"]
+    assert arm.list_loaded_rules({"messages": ["y" * 40, "z" * 40]}, tmp_path, start) == [".claude/rules/voice.md", "rules/tone.md"]
+    assert arm.list_loaded_rules({"messages": [rule[1:], rule[:-1]]}, tmp_path, start) == []
 
 
-def test_added_plugins_and_mcp_servers_are_shown_and_builtin_ones_are_not(tmp_path):
+def _write_tool_calls(run, *calls):
+    lines = [{"type": "assistant", "message": {"content": [{"type": "text", "text": "cat AGENTS.md"}, {"type": "tool_use", "input": call}]}}
+             for call in calls]
+    (run / "turn-1.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
+@pytest.mark.parametrize("command, uses", [
+    ("mutation-gate --staged", "1 x --staged"),
+    ("cd x && timeout 590 python3 bin/mutation-gate --staged; bin/mutation-gate rules check", "1 x --staged, 1 x rules"),
+    ("for n in a; do A=1 mutation-gate vocabulary lookup $n; done\nmutation-gate vocabulary lookup b", "2 x vocabulary"),
+    ("python3 -m mutation_gate.cli --staged", "1 x --staged"),
+    ("grep -rn mutation-gate docs; which mutation-gate docker; cat bin/mutation-gate", "not run"),
+])
+def test_the_report_counts_each_mutation_gate_subcommand_the_agent_ran(tmp_path, command, uses):
+    _write_tool_calls(tmp_path, {"command": command})
+    assert arm.render_pack_use(tmp_path) == f"pack use: mutation-gate: {uses}; hidden paths tried: none"
+
+
+@pytest.mark.parametrize("call, tried", [
+    ({"command": "ls -a && cat CLAUDE.md AGENTS.md"}, "AGENTS.md, CLAUDE.md"),
+    ({"command": "git show HEAD:AGENTS.md"}, "AGENTS.md"),
+    ({"command": "ls ./rules/ '.claude/rules'"}, ".claude/rules, rules"),
+    ({"file_path": "/tmp/work/rules/voice.md"}, "rules"),
+    ({"path": "/tmp/work/.claude/rules"}, ".claude/rules"),
+    ({"file_path": "/tmp/work/docs/rules/voice.md"}, "none"),
+    ({"file_path": "/tmp/work/a.py", "new_string": "AGENTS.md"}, "none"),
+    ({"command": "git commit -m 'Check the rules'; cat AGENTS.md.bak skills/AGENTS.md"}, "none"),
+])
+def test_the_report_names_each_hidden_path_a_tool_call_went_for(tmp_path, call, tried):
+    _write_tool_calls(tmp_path, call)
+    assert arm.render_pack_use(tmp_path) == f"pack use: mutation-gate: not run; hidden paths tried: {tried}"
+
+
+def test_added_plugins_and_mcp_servers_are_shown_and_builtin_ones_are_not(toy, tmp_path):
     (tmp_path / "proxy").mkdir()
     (tmp_path / "proxy" / "first-request.json").write_text("{}")
     started = {"subtype": "init", "mcp_servers": [{"name": "search"}],
                "plugins": [{"name": "stock", "source": "stock" "@builtin"}, {"name": "pack", "source": "pack" "@market"}]}
     (tmp_path / "turn-1.jsonl").write_text(f"warning\n{json.dumps(started)}\n")
-    assert arm.render_context(tmp_path) == [
+    assert arm.render_context(tmp_path, toy.upstream, toy.start) == [
         "first request: effort: none; tools: none; repo rules: none; MCP servers: search; added plugins: pack"
     ]
 
@@ -397,7 +460,6 @@ def scored(toy, monkeypatch, capsys):
     monkeypatch.setattr(harness, "HERE", toy.here)
     folder = toy.root / "run"
     (folder / "proxy").mkdir(parents=True)
-    (folder / "clone").mkdir()
 
     def score(source="print('hello')\n", usage=(), answer=None, extra_file="", status=0):
         (toy.upstream / "greet.py").write_text(source)
@@ -420,7 +482,8 @@ def _answered(model="claude-sonnet-5-6", **counts):
 
 
 def test_a_scored_run_prints_its_result_pins_cost_and_context(scored):
-    (scored.folder / "proxy" / "first-request.json").write_text(json.dumps({"tools": [{"name": "Bash"}, {"name": "Edit"}]}))
+    (scored.folder / "proxy" / "first-request.json").write_text(json.dumps(
+        {"tools": [{"name": "Bash"}, {"name": "Edit"}], "system": f"{REPO_RULE} See rules/voice.md."}))
     failed = {"outcome": "failed", "calls": [], "reason": "HTTP 529"}
     lines = scored(usage=[_answered(input=500_000), failed, failed], answer={"is_error": False, "result": "ok"}).splitlines()
     assert lines == [
@@ -432,7 +495,8 @@ def test_a_scored_run_prints_its_result_pins_cost_and_context(scored):
         "    2 x HTTP 529",
         "  fixed reply: not sent",
         "  agent ended: normally",
-        "  first request: effort: none; tools: Bash, Edit; repo rules: none; MCP servers: none; added plugins: none",
+        "  first request: effort: none; tools: Bash, Edit; repo rules: rules/voice.md; MCP servers: none; added plugins: none",
+        "  pack use: mutation-gate: not run; hidden paths tried: none",
     ]
 
 
@@ -440,7 +504,7 @@ def test_a_run_with_no_calls_and_no_answer_says_so(scored):
     (scored.folder / "turn-2.jsonl").write_text("")
     out = scored()
     assert "  total: 0 tokens, $0.000000 (" in out
-    assert "  requests: none\n  fixed reply: sent\n  agent ended: with an error\n  first request: none reached the API\n" in out
+    assert "  requests: none\n  fixed reply: sent\n  agent ended: with an error\n  first request: none reached the API\n  pack use: " in out
 
 
 @pytest.mark.parametrize("change, outcome", [
@@ -537,9 +601,13 @@ def test_an_unlisted_ticket_ends_the_command(scored):
         arm.main(["plan", "toy-9"])
 
 
-def test_a_cut_clone_forgets_the_repo_it_came_from_and_its_later_commit(scored):
+def test_a_cut_clone_forgets_the_repo_it_came_from_and_its_other_commits(scored, capsys):
     toy, clone = scored.toy, scored.toy.root / "cut"
     assert arm.main(["cut", "toy-1", str(toy.upstream), str(clone)]) == 0
-    assert _git(clone, "log", "--format=%H") == toy.start
-    assert subprocess.run(["git", "cat-file", "-e", toy.fix], cwd=clone, capture_output=True).returncode != 0
+    blobs = [_git(toy.upstream, "rev-parse", f"{toy.start}:{name}") for name in HIDDEN_FILES]
+    base, *printed = capsys.readouterr().out.split()
+    assert _git(clone, "log", "--format=%H %an %ae %s") == f"{base} agent agent start"
+    assert sorted(printed) == sorted(blobs)
+    for name in (toy.start, toy.fix, *blobs):
+        assert subprocess.run(["git", "cat-file", "-e", name], cwd=clone, capture_output=True).returncode != 0
     assert not [path for path in clone.rglob("*") if path.is_file() and str(toy.upstream).encode() in path.read_bytes()]

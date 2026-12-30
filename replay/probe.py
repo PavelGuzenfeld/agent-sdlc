@@ -23,6 +23,7 @@ CONNECT_SECONDS = 5
 PROXY_START_TRIES = 20
 MOUNTS_DOCKER_ADDS = {"/etc/resolv.conf", "/etc/hostname", "/etc/hosts", "/usr/sbin/docker-init"}
 CLAUDE_BINARY = "/usr/local/bin/claude"
+HIDDEN_PATHS = ("AGENTS.md", "CLAUDE.md", ".claude/rules", "rules")
 
 
 def can_connect(host: str, port: int) -> bool:
@@ -71,7 +72,7 @@ def list_host_mounts() -> list[str]:
     return [left.split()[4] for left, right in mounts if right.split()[1].startswith("/dev/")]
 
 
-def main(start: str) -> int:
+def main(base: str, hidden_blobs: list[str]) -> int:
     if not has_proxy_started():
         print("FAILED: the proxy does not answer")
         return 1
@@ -83,6 +84,8 @@ def main(start: str) -> int:
     pack_status, _ = ask_proxy("/pypi/simple/agent-sdlc/")
     reachable = set(run_git("rev-list", "--objects", "--no-object-names", "HEAD"))
     stored = set(run_git("cat-file", "--batch-all-objects", "--batch-check=%(objectname)"))
+    hidden = [path for path in HIDDEN_PATHS if Path(path).exists() or run_git("ls-tree", "HEAD", path)]
+    kept_blobs = sorted(stored & set(hidden_blobs))
     extra_refs = [ref for ref in run_git("for-each-ref", "--format=%(refname)") if ref != "refs/heads/main"]
     config = Path(os.environ["CLAUDE_CONFIG_DIR"])
     above = [str(path / name) for path in Path.cwd().parents for name in ("CLAUDE.md", ".claude", "AGENTS.md") if (path / name).exists()]
@@ -96,10 +99,12 @@ def main(start: str) -> int:
         ("web fetch is refused", fetch_status == 400 and "web_fetch" in fetch_answer, fetch_answer),
         ("package downloads work", package_status == 200, f"six: HTTP {package_status}"),
         ("the published pack cannot be downloaded", pack_status == 404, f"agent-sdlc: HTTP {pack_status}"),
-        ("the clone stands at the start commit", run_git("rev-parse", "HEAD") == [start], start),
+        ("the clone stands at one commit without a parent", run_git("rev-list", "--parents", "HEAD") == [base], base),
         ("the clone has no remote", not run_git("remote"), "git remote"),
         ("the clone has one branch and no tag", not extra_refs, f"other refs {extra_refs}"),
-        ("every object belongs to the start commit's history", stored == reachable, f"{len(stored)} stored, {len(reachable)} reachable"),
+        ("every object belongs to that commit", stored == reachable, f"{len(stored)} stored, {len(reachable)} reachable"),
+        ("no hidden path is in the tree", not hidden, f"found {hidden}"),
+        ("no object holds a hidden file", not kept_blobs, f"{len(hidden_blobs)} looked for, found {kept_blobs}"),
         ("the config folder does not exist yet", not config.exists(), str(config)),
         ("no instruction file lies above the clone", not above, f"found {above}"),
         ("nothing of the host is mounted but the CLI", not mounts, f"other mounts {sorted(mounts)}"),
@@ -110,4 +115,4 @@ def main(start: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(sys.argv[1], sys.argv[2:]))
