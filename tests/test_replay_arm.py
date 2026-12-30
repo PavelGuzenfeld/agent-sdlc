@@ -136,6 +136,17 @@ def test_a_committed_fix_is_scored_solved_with_tokens_by_type_and_list_price_cos
     assert "  pack use: mutation-gate: not run; hidden paths tried: none\n" in run.stdout
 
 
+def test_a_claude_the_agent_starts_itself_is_counted_and_charged_to_its_own_model(run_ticket):
+    nested = (
+        "mkdir nested && echo review | claude -p --no-session-persistence --model claude-opus-5-6; "
+        "echo \"print('hello')\" > greet.py; git commit -qam fix || true"
+    )
+    out = run_ticket({"tool": "Bash", "input": {"command": nested}}, DONE).stdout
+    counts = "2 calls, input 20, cache_write_5m 200, cache_write_1h 400, cache_read 2000, output 100"
+    assert f"  claude-opus-5-6: {counts}, $0.006680\n  claude-sonnet-5-6: {counts}, $0.003340\n  total: 5440 tokens, $0.010020 " in out
+    assert "  requests: 4 answered\n" in out
+
+
 def test_work_left_uncommitted_is_not_scored(run_ticket):
     edit = {"tool": "Bash", "input": {"command": "echo \"print('hello')\" > greet.py"}}
     assert "toy-1 plain: not solved (1 failed)" in run_ticket(edit, DONE).stdout
@@ -589,6 +600,10 @@ def test_the_plan_names_the_repo_the_model_of_the_tickets_label_and_the_pins(sco
     pins = arm.load_toml("pins.toml")["claude_code"]
     toy = scored.toy
     assert capsys.readouterr().out == f"toy {toy.upstream} toy-image {toy.start} claude-sonnet-5-6 medium 2.1.358 {pins['sha256']}\n"
+    listing = toy.here / "tickets.toml"
+    listing.write_text(listing.read_text().replace('model = "sonnet"', 'model = "opus"'))
+    assert arm.main(["plan", "toy-1"]) == 0
+    assert " claude-opus-5-6 medium " in capsys.readouterr().out
 
 
 def test_the_prompt_is_the_ticket_text_and_a_commit_instruction(scored, capsys):
