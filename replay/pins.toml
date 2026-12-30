@@ -1,0 +1,43 @@
+effort = "medium"
+
+[claude_code]
+version = "2.1.358"
+sha256 = "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5"
+
+[models]
+sonnet = "claude-sonnet-5-6"
+opus = "claude-opus-5-6"
+
+[prices]
+date = 2026-12-28
+source = "https://platform.claude.com/docs/en/about-claude/pricing"
+unit = "USD per million tokens"
+
+[prices.models.claude-opus-5-6]
+input = 4
+cache_write_5m = 5
+cache_write_1h = 8
+cache_read = 0.20
+output = 20
+
+[prices.models.claude-sonnet-5-6]
+input = 2
+cache_write_5m = 2.50
+cache_write_1h = 4
+cache_read = 0.10
+output = 10
+
+[prices.models.claude-haiku-5-5]
+input = 0.10
+cache_write_5m = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+long_prompt_over = 100_000
+
+[prices.models.claude-haiku-5-5.long_prompt]
+input = 0.50
+cache_write_5m = 0.625
+cache_write_1h = 1
+cache_read = 0.05
+output = 2.50

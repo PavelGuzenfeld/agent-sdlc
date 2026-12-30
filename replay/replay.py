@@ -38,11 +38,16 @@ def read_results(report: Path) -> dict[str, TestResult]:
     return results
 
 
-def run_tests(ticket: dict, test_command: list[str], commit: str, mirror: Path) -> dict[str, TestResult]:
+def run_tests(ticket: dict, test_command: list[str], commit: str, mirror: Path,
+              patch: Path | None = None) -> dict[str, TestResult]:
     with tempfile.TemporaryDirectory() as scratch:
         checkout, report = Path(scratch, "checkout"), Path(scratch, "report.xml")
         subprocess.run(["git", "clone", "-q", "--no-checkout", str(mirror), str(checkout)], check=True)
         subprocess.run(["git", "checkout", "-q", commit], cwd=checkout, check=True)
+        if patch and patch.stat().st_size:
+            applied = subprocess.run(["git", "apply", str(patch)], cwd=checkout, capture_output=True, text=True)
+            if applied.returncode:
+                raise RuntimeError(f"the agent's diff does not apply to the full repo at {commit}: {' '.join(applied.stderr.split())}")
         tests = checkout / "hidden_tests"
         tests.mkdir()
         for name in ticket["hidden_tests"]:

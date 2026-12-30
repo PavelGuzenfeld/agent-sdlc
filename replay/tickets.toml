@@ -100,30 +100,27 @@ uncovered waivers match the file by exact string; no glob
 '''
 
 [[ticket]]
-id = "agent-sdlc-530"
+id = "agent-sdlc-486"
 set = "pilot"
 repo = "agent-sdlc"
-issue = 530
-pr = 532
-start = "0b87afce81517557ff69b12646179d45dbf66aed"
-fix = "d1972d36e32e8a1f68dec5eeda07d349216555c8"
+issue = 486
+pr = 489
+start = "c0b2c90ee4d011484a477c4692f849d4ac2c42d6"
+fix = "e80cf6551207714f5c6d69137f6d1aca765efd25"
 model = "opus"
-languages = ["markdown", "toml"]
-hidden_tests = ["test_530.py", "gate_repo.py"]
-stays_green = []
+languages = ["python"]
+hidden_tests = ["test_486.py", "sol_table.py", "gate_repo.py"]
+stays_green = ["test_four_mutually_parallel_nodes_still_share_the_knee_equally"]
 tests_origin = "rewritten"
-text_edits = "removed the line saying the diff is already staged, its size, and the decision record and commit references"
+text_edits = "PR reference and the note on where the code names this limit removed"
 text = '''
-naming rule: add neutral-intent section and vocabulary rejects
+sol.py over-charges a node that runs beside a serial chain
 
-Add the "Neutral intent" section to `rules/naming.md` and the vocabulary reject entries to `vocabulary_core.toml`:
-- `nuke`/`purge`/`wipe` → `clear`
-- `destroy` → `teardown`
-- `emit` concept (no rejects)
+`_overlaps` in `skills/sol-budget/scripts/sol.py` charges a node for every node with no path to or from it, all at once. A node running beside a serial chain b→c gets charged b's and c's demand together, though b and c never run at the same time. That raises its floor too far, so a stage can look faster than its SOL and read as MODEL_DEFECT when it isn't.
 
-Fix the two `attack` → `challenge` prose hits in `skills/verify-generated-diff/`.
+Repro: nodes a, b, c on one shared fabric, edge b→c, a unconnected, each at 0.6× the knee. a is charged 1.8× the knee and degraded; the heaviest set that can actually run together is {a, b} or {a, c}, 1.2× the knee.
 
-Run `mutation-gate rules sync` to propagate to `.claude/rules/`, `AGENTS.md`.
+The exact charge is the heaviest set of mutually concurrent nodes containing the node (a max-weight antichain in the DAG).
 '''
 
 [[ticket]]
@@ -358,6 +355,28 @@ When a C++ file has no covering tests, the gate's "BLOCKED — no covering tests
 '''
 
 [[ticket]]
+id = "agent-sdlc-477"
+set = "main"
+repo = "agent-sdlc"
+issue = 477
+pr = 479
+start = "3f9ba0315d50dcf7b7d195bebe1d7c2c5d869702"
+fix = "d89440136429ecadddbc90c15cba06b619575e3a"
+model = "sonnet"
+languages = ["python"]
+hidden_tests = ["test_477.py", "gate_repo.py"]
+stays_green = ["test_a_test_that_adds_its_path_by_insert_still_kills_them"]
+tests_origin = "rewritten"
+text_edits = "none"
+text = '''
+mutation-gate misses tests that extend sys.path by slice assignment
+
+mutation-gate's import-closure scan only picks up `sys.path.insert(...)`. A test file that adds its path with `sys.path[:0] = [...]` is never selected as a covering test for the module it imports, so mutants in that module survive even though the test kills them when run by hand. Hit this with 39 survivors in one commit; switching the test to `sys.path.insert(0, ...)` got it selected.
+
+Handling slice assignment on `sys.path` (and probably `sys.path.append` / `extend`) in the scan would fix it.
+'''
+
+[[ticket]]
 id = "agent-sdlc-537"
 set = "main"
 repo = "agent-sdlc"
@@ -377,30 +396,6 @@ mutation-gate misses coverage recorded in setUpClass, so shared fixtures cost a 
 Coverage recorded while setUpClass (or a class/module-scoped fixture) runs is not attributed to any test context, so the gate never selects those tests for mutants in the code the fixture calls, and those mutants survive. A downstream suite saw 51 survivors after moving a slow fixture into setUpClass and had to go back to per-test setUp, which costs about 1 s of code-under-test per test on every mutant.
 
 Expected: lines covered during class or module setup are attributed to the tests of that class or module, so a shared fixture keeps coverage-based selection working.
-'''
-
-[[ticket]]
-id = "agent-sdlc-486"
-set = "main"
-repo = "agent-sdlc"
-issue = 486
-pr = 489
-start = "c0b2c90ee4d011484a477c4692f849d4ac2c42d6"
-fix = "e80cf6551207714f5c6d69137f6d1aca765efd25"
-model = "opus"
-languages = ["python"]
-hidden_tests = ["test_486.py", "sol_table.py", "gate_repo.py"]
-stays_green = ["test_four_mutually_parallel_nodes_still_share_the_knee_equally"]
-tests_origin = "rewritten"
-text_edits = "PR reference and the note on where the code names this limit removed"
-text = '''
-sol.py over-charges a node that runs beside a serial chain
-
-`_overlaps` in `skills/sol-budget/scripts/sol.py` charges a node for every node with no path to or from it, all at once. A node running beside a serial chain b→c gets charged b's and c's demand together, though b and c never run at the same time. That raises its floor too far, so a stage can look faster than its SOL and read as MODEL_DEFECT when it isn't.
-
-Repro: nodes a, b, c on one shared fabric, edge b→c, a unconnected, each at 0.6× the knee. a is charged 1.8× the knee and degraded; the heaviest set that can actually run together is {a, b} or {a, c}, 1.2× the knee.
-
-The exact charge is the heaviest set of mutually concurrent nodes containing the node (a max-weight antichain in the DAG).
 '''
 
 [[ticket]]
@@ -637,9 +632,15 @@ reason = "the tests need a dataflow key that is not in the ticket"
 
 [[dropped]]
 repo = "agent-sdlc"
-issues = [645, 640, 619, 601, 566, 539, 536, 522, 512, 507, 502, 477]
+issues = [645, 640, 619, 601, 566, 539, 536, 522, 512, 507, 502]
 group = "surplus"
 reason = "read and looks usable with a rewrite; its label's target was already full, so no hidden tests were written or run"
+
+[[dropped]]
+repo = "agent-sdlc"
+issues = [530]
+group = "cannot replay"
+reason = "the fix edits the rule files that the Lean and Plain clones leave out"
 
 [[dropped]]
 repo = "edge-ai-performance-aware-course"
