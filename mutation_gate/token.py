@@ -12,7 +12,7 @@ import hashlib
 import os
 from pathlib import Path
 
-from .repo import CACHE_ROOT, GateError, Repo, git, git_bytes
+from .repo import CACHE_ROOT, CONFIG_NAME, GateError, Repo, git, git_bytes
 
 
 def _gate_hash() -> str:
@@ -56,6 +56,9 @@ def fingerprint_worktree(repo: Repo) -> str:
         path = repo.root / os.fsdecode(name)
         if path.is_file():
             digest.update(hashlib.sha256(path.read_bytes()).digest())
+    config = repo.root / CONFIG_NAME
+    if config.is_file():
+        digest.update(config.read_bytes())
     return fingerprint(digest.hexdigest(), [])
 
 
