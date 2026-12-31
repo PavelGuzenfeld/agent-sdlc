@@ -8,9 +8,10 @@ made between them ship ungated.
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
-from .repo import CACHE_ROOT, Repo
+from .repo import CACHE_ROOT, Repo, git_bytes
 
 
 def _gate_hash() -> str:
@@ -43,6 +44,31 @@ def write(repo: Repo, target: str, fp: str, verdict: str) -> None:
     path = _path(repo, target, fp)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(verdict)
+
+
+def fingerprint_worktree(repo: Repo) -> str:
+    digest = hashlib.sha256(git_bytes("status", "--porcelain=v2", "--branch", "-z",
+                                      "--untracked-files=all", cwd=repo.root))
+    digest.update(git_bytes("diff", "--binary", "--no-ext-diff", "--no-textconv", cwd=repo.root))
+    untracked = git_bytes("ls-files", "--others", "--exclude-standard", "-z", cwd=repo.root)
+    for name in untracked.split(b"\0"):
+        path = repo.root / os.fsdecode(name)
+        if path.is_file():
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return fingerprint(digest.hexdigest(), [])
+
+
+def is_repeat_refusal(repo: Repo, session_id: str, refused: bool) -> bool:
+    path = CACHE_ROOT / repo.key / "refusals" / hashlib.sha256(session_id.encode()).hexdigest()
+    if not refused:
+        path.unlink(missing_ok=True)
+        return False
+    state = fingerprint_worktree(repo)
+    if path.exists() and path.read_text() == state:
+        return True
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(state)
+    return False
 
 
 def clear(repo: Repo) -> int:

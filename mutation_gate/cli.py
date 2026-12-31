@@ -501,9 +501,27 @@ def main(argv: list[str] | None = None) -> int:
         _emit(f"mutation-gate refused: {exc}")
         return 2
     try:
-        return _run(repo, args, staged, payload.get("transcript_path"))
+        args.tests_started = False
+        code = _run(repo, args, staged, payload.get("transcript_path"))
+        session_id = payload.get("session_id")
+        if staged or not session_id:
+            return code
+        return _stop_code(repo, str(session_id), code, args.tests_started)
     finally:
         lock.__exit__(None, None, None)
+
+
+def _stop_code(repo, session_id: str, code: int, tests_started: bool) -> int:
+    """Exit 2 makes the host continue the turn, so an unfixable refusal loops (#663)."""
+    try:
+        repeated = token.is_repeat_refusal(repo, session_id, code == 2 and not tests_started)
+    except (GateError, OSError):
+        return code
+    if not repeated:
+        return code
+    _emit("mutation-gate: already reported and nothing changed since — "
+          "not blocking this stop; a commit is still gated")
+    return 0
 
 
 def _run(repo, args, staged: bool, transcript_path: str | None = None) -> int:
@@ -636,6 +654,7 @@ def _run(repo, args, staged: bool, transcript_path: str | None = None) -> int:
         return 0
 
     _emit(f"mutation-gate: {len(changed)} changed source file(s)")
+    args.tests_started = True
     all_survivors, all_cands, blocked = [], [], False
     try:
         for rel, lines in sorted(changed.items()):

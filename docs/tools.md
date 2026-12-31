@@ -43,6 +43,9 @@ What runs without you asking, and the scripts behind it.
 - `mutation-gate-hook.sh` exits quietly unless the repo has a
   `.mutation-gate.toml`, then runs `mutation-gate --worktree`.
 - Adding that file is all a repo needs for Stop-time gating.
+- A refusal raised before any test runs blocks a session's stop once. It
+  blocks again when the staged, unstaged or untracked content changes. Test
+  failures and commits are unaffected.
 - `codex-review-hook.sh` exits quietly unless `git config --bool
   agent-sdlc.codexReview` is true. Set it with `--global` for every repo.
   Codex checks the change in two throwaway worktrees and blocks only on a
