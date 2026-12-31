@@ -17,9 +17,12 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import token
 from .repo import Repo, git
 
 BRANCH_ISSUE_RE = re.compile(r"(?:^|/)(\d+)(?:-|$)")
+DID_NOT_RUN_RE = re.compile(r"(?:intent: .*\n\n)?adversary (?:skipped|failed to run): ")
+ROUND_LIMIT = 2
 
 PROMPT = """Read INTENT.md and every file under tests/ in your current working
 directory — that is the stated intent and the test suite you are reviewing.
@@ -72,6 +75,17 @@ def _branch_issue(repo: Repo) -> str:
         return ""
     match = BRANCH_ISSUE_RE.search(branch)
     return match.group(1) if match else ""
+
+
+def is_round_limit_reached(repo: Repo) -> bool:
+    """Ticket branches only: a count on `main` or a detached HEAD never resets, so
+    it would end reviews there for good (#660)."""
+    return bool(_branch_issue(repo)) and token.count_rounds(repo) >= ROUND_LIMIT
+
+
+def record_round(repo: Repo, findings: str) -> None:
+    if _branch_issue(repo) and not DID_NOT_RUN_RE.match(findings):
+        token.add_round(repo)
 
 
 def _issue_body(repo: Repo, number: str) -> tuple[str, str]:
