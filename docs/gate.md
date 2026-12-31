@@ -138,6 +138,8 @@ def test_q_stays_psd_across_dt():
 
 - After a pass, an isolated review gets the intent and the tests, never the
   implementation.
+- A branch named for a ticket gets two reviews. Later passes still run every
+  mutant and check, and say the review was skipped.
 - It reports into the session and never blocks. The report is also saved
   under `~/.cache/mutation-gate/`.
 - Intent comes from `--user-prompt` first, then the ticket on the branch

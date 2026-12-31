@@ -7,11 +7,12 @@ made between them ship ungated.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 from pathlib import Path
 
-from .repo import CACHE_ROOT, Repo, git_bytes
+from .repo import CACHE_ROOT, GateError, Repo, git, git_bytes
 
 
 def _gate_hash() -> str:
@@ -69,6 +70,32 @@ def is_repeat_refusal(repo: Repo, session_id: str, refused: bool) -> bool:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(state)
     return False
+
+
+def _rounds_path(repo: Repo) -> Path:
+    """Named for the branch's oldest reflog entry, which dies with the branch: a
+    reused name starts a new count."""
+    branch = git("symbolic-ref", "HEAD", cwd=repo.root).strip()
+    entries = git("reflog", "show", "--date=unix", "--format=%H %gd", branch, "--", cwd=repo.root)
+    if not entries:
+        raise GateError(f"{branch} has no reflog")
+    created = entries.splitlines()[-1]
+    return CACHE_ROOT / repo.key / "rounds" / hashlib.sha256(created.encode()).hexdigest()
+
+
+def count_rounds(repo: Repo) -> int:
+    """An unreadable count is 0: a repeated review costs less than a missing one."""
+    try:
+        return int(_rounds_path(repo).read_text())
+    except (GateError, OSError, ValueError):
+        return 0
+
+
+def add_round(repo: Repo) -> None:
+    with contextlib.suppress(GateError, OSError):
+        path = _rounds_path(repo)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(str(count_rounds(repo) + 1))
 
 
 def clear(repo: Repo) -> int:

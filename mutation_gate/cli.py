@@ -680,11 +680,16 @@ def _run(repo, args, staged: bool, transcript_path: str | None = None) -> int:
         return 1
 
     _emit("mutation-gate: pass")
-    if not args.no_adversary and all_cands:
+    if not args.no_adversary and all_cands and adversary.is_round_limit_reached(repo):
+        _emit(f"mutation-gate: this branch has used its {adversary.ROUND_LIMIT} adversary rounds — "
+              "review skipped")
+        _warn_stale_report(repo, staged)
+    elif not args.no_adversary and all_cands:
         intent = adversary.resolve_intent(
             repo, args.user_prompt, _session_prompt(transcript_path)
         )
         findings = adversary.run(sorted(set(all_cands)), intent, "")
+        adversary.record_round(repo, findings)
         path = _write_report(repo, "adversary", findings, staged)
         _emit("")
         _emit(f"── adversary (isolated; reports only, never blocks; saved to {path}) ──")
