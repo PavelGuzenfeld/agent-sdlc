@@ -398,3 +398,18 @@ def test_a_review_that_did_not_finish_is_not_a_clean_one(rate, change, status, r
 def test_the_reviewers_calls_are_priced_on_lines_of_their_own(rate):
     out = rate([], usage=[_answered("claude-opus-5-6", output=1_000_000)])
     assert "  review, not in the price above: total: 1000000 tokens, $20.000000 (" in out
+
+
+@pytest.mark.parametrize("name", ["lean", "plain"])
+def test_a_rule_file_the_agent_made_does_not_stop_the_run_being_scored_or_reviewed(toy, finished_run, run_ticket, name):
+    finished_run({})
+    make = {"tool": "Bash", "input": {"command": (
+        "mkdir rules && echo mine > AGENTS.md && echo mine > rules/new.md && git add AGENTS.md rules && git commit -qm rules")}}
+    row = run_ticket(FIX, make, DONE, arm=name, HOME=str(toy.root)).stdout
+    assert f"toy-1 {name}: solved (1 passed)\n" in row
+    assert "  hidden files made, left out of the scored diff: AGENTS.md, rules/new.md\n" in row
+    finished = next(run_ticket.cache.glob(f"runs/toy-1-{name}-*"))
+    (toy.root / "claude.jsonl").unlink()
+    run = run_ticket(_write_review([]), DONE, arm="review", reviewed=str(finished), HOME=str(toy.root))
+    assert "  changed lines: code 2, tests 0, docs 0\n  mutants: no mutants\n" + NONE_FOUND in run.stdout, run.stdout + run.stderr
+    assert re.findall(r"^\+\+\+ b/(.*)", run.seen[0]["body"]["messages"][0]["content"], re.MULTILINE) == ["greet.py"]

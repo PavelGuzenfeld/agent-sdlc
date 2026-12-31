@@ -224,6 +224,7 @@ case "$arm" in
 esac
 
 docker exec -w "$work" "$name-agent" git diff --binary --no-ext-diff --no-textconv "$base" HEAD -- . $(cat "$run/not-scored") > "$run/agent.patch"
+docker exec -w "$work" "$name-agent" git diff --name-only --no-renames -z "$base" HEAD > "$run/committed"
 docker cp -q -a "$name-agent:/tmp/home/.claude" "$run/config"
 [ "$has_pack" = no ] || docker stop -t 30 "$name-pack" > /dev/null
 docker stop -t 600 "$name-proxy" > /dev/null

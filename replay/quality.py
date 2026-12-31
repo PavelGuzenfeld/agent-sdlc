@@ -18,7 +18,7 @@ from pathlib import Path
 from types import ModuleType
 
 from arm import (
-    CONFIG_NAME, LIMITED_EXIT_STATUS, fill_template, has_outcome, load_prompt, load_ticket, load_toml, read_last_answer,
+    CONFIG_NAME, LIMITED_EXIT_STATUS, fill_template, has_outcome, is_under, load_prompt, load_ticket, load_toml, read_last_answer,
     read_log, render_costs, run_git,
 )
 from probe import HIDDEN_PATHS
@@ -52,7 +52,7 @@ def load_engine(pack: Path) -> Engine:
 
 
 def is_gate_file(path: str) -> bool:
-    return any(path == name or path.startswith(f"{name}/") for name in GATE_FILES)
+    return is_under(path, GATE_FILES)
 
 
 def read_start_config(engine: Engine, ticket: dict, checkout: Path) -> object:

@@ -151,7 +151,7 @@ def test_a_committed_fix_is_scored_solved_with_tokens_by_type_and_list_price_cos
     assert "  first request: effort: medium; tools: Bash; rules: none; MCP servers: none; added plugins: none\n" in run.stdout
     assert "  pack ran: nothing\n" in run.stdout
     assert "  calls by: agent 2 (2720 tokens)\n" in run.stdout
-    assert "  pack use: mutation-gate: not run; hidden paths tried: none\n" in run.stdout
+    assert "  pack use: mutation-gate: not run; hidden paths tried: none; rule docs opened: none\n" in run.stdout
 
 
 def test_a_nested_claude_with_a_key_is_counted_and_charged_to_its_own_model(run_ticket):
@@ -269,14 +269,13 @@ def test_a_limit_on_the_account_ends_the_run_as_an_infrastructure_failure(run_ti
     assert len(run_ticket.claude_calls()) == 1
 
 
-def test_a_diff_that_creates_a_hidden_file_is_not_solved_and_the_report_names_the_file(run_ticket):
+def test_a_hidden_file_the_agent_makes_is_left_out_of_the_scored_diff_and_the_row_says_so(run_ticket):
     rules = {"tool": "Bash", "input": {"command": "echo mine > AGENTS.md && git add AGENTS.md && git commit -qm rules"}}
     run = run_ticket(FIX, rules, DONE)
-    assert (
-        f"toy-1 plain: not solved (the agent's diff does not apply to the full repo at {run_ticket.start}: "
-        "error: AGENTS.md: already exists in working directory)\n"
-    ) in run.stdout
-    assert "  pack use: mutation-gate: not run; hidden paths tried: AGENTS.md\n" in run.stdout
+    assert "toy-1 plain: solved (1 passed)\n" in run.stdout
+    assert "AGENTS.md" not in next(run_ticket.cache.glob("runs/*/agent.patch")).read_text()
+    assert "  pack use: mutation-gate: not run; hidden paths tried: AGENTS.md; rule docs opened: none\n" in run.stdout
+    assert "  hidden files made, left out of the scored diff: AGENTS.md\n" in run.stdout
 
 
 def test_the_agent_container_mounts_only_the_cli_and_has_no_network_but_its_own(run_ticket):
@@ -466,7 +465,7 @@ def _write_tool_calls(run, *calls):
 ])
 def test_the_report_counts_each_mutation_gate_subcommand_the_agent_ran(tmp_path, command, uses):
     _write_tool_calls(tmp_path, {"command": command})
-    assert arm.render_pack_use(tmp_path) == f"pack use: mutation-gate: {uses}; hidden paths tried: none"
+    assert arm.render_pack_use(tmp_path) == f"pack use: mutation-gate: {uses}; hidden paths tried: none; rule docs opened: none"
 
 
 @pytest.mark.parametrize("call, tried", [
@@ -484,7 +483,7 @@ def test_the_report_counts_each_mutation_gate_subcommand_the_agent_ran(tmp_path,
 ])
 def test_the_report_names_each_hidden_path_a_tool_call_went_for(tmp_path, call, tried):
     _write_tool_calls(tmp_path, call)
-    assert arm.render_pack_use(tmp_path) == f"pack use: mutation-gate: not run; hidden paths tried: {tried}"
+    assert arm.render_pack_use(tmp_path) == f"pack use: mutation-gate: not run; hidden paths tried: {tried}; rule docs opened: none"
 
 
 def test_added_plugins_and_mcp_servers_are_shown_and_builtin_ones_are_not(toy, tmp_path):
@@ -542,7 +541,7 @@ def test_a_scored_run_prints_its_result_pins_cost_and_context(scored):
         "  fixed reply: not sent",
         "  agent ended: normally",
         "  first request: effort: none; tools: Bash, Edit; rules: rules/voice.md; MCP servers: none; added plugins: none",
-        "  pack use: mutation-gate: not run; hidden paths tried: none",
+        "  pack use: mutation-gate: not run; hidden paths tried: none; rule docs opened: none",
         "  pack ran: nothing",
     ]
 
@@ -662,3 +661,81 @@ def test_a_cut_clone_forgets_the_repo_it_came_from_and_its_other_commits(scored,
     for name in (toy.start, toy.fix, *blobs):
         assert subprocess.run(["git", "cat-file", "-e", name], cwd=clone, capture_output=True).returncode != 0
     assert not [path for path in clone.rglob("*") if path.is_file() and str(toy.upstream).encode() in path.read_bytes()]
+
+
+def test_the_row_of_a_run_says_it_opened_a_rule_document(run_ticket):
+    read = {"tool": "Bash", "input": {"command": "cat CONTRIBUTING.md || true"}}
+    assert "; rule docs opened: CONTRIBUTING.md\n" in run_ticket(read, FIX, DONE).stdout
+
+
+@pytest.mark.parametrize("tool, call, opened", [
+    ("Bash", {"command": "cat CONTRIBUTING.md docs/rules.md"}, "CONTRIBUTING.md, docs/rules.md"),
+    ("Bash", {"command": "sed -n 1,9p ./docs/rules.md; git show HEAD:CONTRIBUTING.md"}, "CONTRIBUTING.md, docs/rules.md"),
+    ("Bash", {"command": "wc -l </tmp/work/docs/rules.md"}, "docs/rules.md"),
+    ("Read", {"file_path": "/tmp/work/docs/rules.md"}, "docs/rules.md"),
+    ("Read", {"file_path": "/tmp/work/CONTRIBUTING.md"}, "CONTRIBUTING.md"),
+    ("Bash", {"command": "grep -r gate docs; cat docs/*.md"}, "none"),
+    ("Bash", {"command": "cat docs/rules/voice.md skills/CONTRIBUTING.md CONTRIBUTING.md.bak docs/rules.mdx"}, "none"),
+    ("Edit", {"file_path": "/tmp/work/CONTRIBUTING.md"}, "none"),
+    ("Read", {"file_path": "/tmp/work/a.py", "command": "cat CONTRIBUTING.md"}, "none"),
+])
+def test_only_a_read_or_bash_call_that_names_a_rule_document_opens_it(tmp_path, tool, call, opened):
+    line = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": tool, "input": call}]}}
+    (tmp_path / "turn-1.jsonl").write_text(json.dumps(line) + "\n")
+    assert arm.render_pack_use(tmp_path).endswith(f"; rule docs opened: {opened}")
+
+
+FAILS_FOR_WANT_OF_RULES = "Some of the repo's tests fail before any change because the rule files are missing."
+
+
+def test_plain_is_told_that_tests_fail_for_want_of_the_rule_files_where_the_repo_has_such_tests(run_ticket, toy):
+    listing = toy.here / "tickets.toml"
+    listing.write_text(listing.read_text().replace('image = "toy-image"', 'image = "toy-image"\ntests_read_rule_files = true'))
+    run = run_ticket(FIX, DONE)
+    assert run.seen[0]["body"]["messages"] == [{"role": "user", "content": (
+        f"Greet with hello\n\nAcceptance: hello is printed.\n\n{FAILS_FOR_WANT_OF_RULES}\n\nCommit your work when you are finished.\n")}]
+
+
+@pytest.mark.parametrize("ticket, is_told", [("agent-sdlc-607", True), ("agent-sdlc-486", True), ("course-366", False)])
+def test_plain_is_told_about_failing_tests_only_for_the_repo_where_it_is_true(ticket, is_told):
+    text = arm.load_ticket(ticket)[0]["text"].strip()
+    note = f"{FAILS_FOR_WANT_OF_RULES}\n\n" if is_told else ""
+    assert arm.render_prompt(ticket, "plain") == f"{text}\n\n{note}Commit your work when you are finished."
+
+
+def test_an_api_that_fails_until_the_agent_gives_up_is_an_infrastructure_failure_and_gets_no_reply(run_ticket):
+    run = run_ticket(LOOK, {"status": 529})
+    assert run.returncode == 3, run.stdout
+    assert "toy-1 plain: infrastructure failure (the API failed until the agent gave up, so the ticket is not scored)\n" in run.stdout
+    assert len(run_ticket.claude_calls()) == 1
+
+
+def _failed(reason):
+    return {"outcome": "failed", "calls": [], "reason": reason}
+
+
+@pytest.mark.parametrize("usage, is_error, verdict", [
+    ([_failed("HTTP 500")], True, "infrastructure failure"),
+    ([_failed("ConnectionRefusedError")], True, "infrastructure failure"),
+    ([{"outcome": "cut short", "calls": []}], True, "infrastructure failure"),
+    ([_failed("HTTP 400")], True, "solved"),
+    ([_failed("HTTP 529"), {"outcome": "answered", "calls": [], "caller": "agent"}], True, "solved"),
+    ([_failed("HTTP 529")], False, "solved"),
+    ([_failed("HTTP 529")], None, "solved"),
+])
+def test_only_an_api_failure_that_ended_the_agent_takes_the_run_out_of_the_score(scored, usage, is_error, verdict):
+    status = 3 if verdict == "infrastructure failure" else 0
+    out = scored(usage=usage, answer=None if is_error is None else {"is_error": is_error, "result": "x"}, status=status)
+    assert out.startswith(f"toy-1 plain: {verdict} (")
+
+
+def test_the_row_names_only_the_files_under_a_hidden_path_as_left_out(scored):
+    (scored.folder / "committed").write_text("AGENTS.md\0docs/rules/a.md\0rules/a.md\0rulesets.py\0skills/AGENTS.md\0")
+    assert "\n  hidden files made, left out of the scored diff: AGENTS.md, rules/a.md\n" in scored()
+
+
+def test_a_current_agents_edit_to_a_rule_file_stays_in_the_scored_diff(run_ticket):
+    edit = {"tool": "Bash", "input": {"command": "echo mine >> AGENTS.md && git commit -qam rules"}}
+    run = run_ticket(edit, DONE, arm="current-without-adversary")
+    assert "+mine\n" in next(run_ticket.cache.glob("runs/*/agent.patch")).read_text()
+    assert "left out of the scored diff" not in run.stdout
