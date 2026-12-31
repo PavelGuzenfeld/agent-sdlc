@@ -1,0 +1,7 @@
+{text}
+
+The goal is the behaviour this ticket describes, working and shown by a test.
+
+{recipe}
+
+{commit}

@@ -1,0 +1,10 @@
+language = "python"
+test_paths = ["tests"]
+test_globs = ["ai-cpp-*/test_*.py", "capstone/*/test_*.py", "course/jetson/test_*.py"]
+test_command = "python3 -m pytest -q -p no:cacheprovider {tests}"
+coverage_command = "python3 -m pytest -q -p no:cacheprovider --cov={file} --cov-context=test --cov-report= {tests}"
+
+[languages.cpp]
+test_paths = []
+test_globs = ["ai-cpp-l12/test_*.py", "ai-cpp-l23/test_*.py"]
+test_command = "python3 -m pytest -q -p no:cacheprovider {tests}"

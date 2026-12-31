@@ -1,4 +1,5 @@
 """Plays a script of turns as the Messages API: a request that carries N assistant messages gets turn N.
+A script by phrase gives a conversation the turns of the first phrase its opening message holds.
 Run it as `python fake_api.py HOST PORT SCRIPT.json` to replay without a real key."""
 
 import json
@@ -47,7 +48,11 @@ class Handler(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(int(self.headers["content-length"])))
         self.server.seen.append({"path": self.path, "headers": dict(self.headers), "body": request})
         number = sum(message.get("role") == "assistant" for message in request["messages"])
-        turn = self.server.turns[min(number, len(self.server.turns) - 1)]
+        turns = self.server.turns
+        if isinstance(turns, dict):
+            opening = json.dumps(request["messages"][0])
+            turns = next(turns for phrase, turns in turns.items() if phrase in opening)
+        turn = turns[min(number, len(turns) - 1)]
         time.sleep(turn.get("delay", 0))
         self.send_response(turn.get("status", 200))
         self.send_header("content-type", "text/event-stream; charset=utf-8")

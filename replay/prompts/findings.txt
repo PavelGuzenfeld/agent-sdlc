@@ -1,0 +1,3 @@
+`/verify-generated-diff` was run on your branch. Address its findings on the same branch and commit.
+
+{report}

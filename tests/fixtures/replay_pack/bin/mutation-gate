@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""A stand-in for the pack's gate: refuses a staged `hi` and asks one adversary, as the real one does."""
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+PACK = Path(__file__).resolve().parent.parent
+
+
+def main(args):
+    if args == ["rules", "sync"]:
+        Path(".claude/rules").mkdir(parents=True)
+        for target in (".claude/rules/voice.md", "AGENTS.md"):
+            shutil.copy(PACK / "rules" / "voice.md", target)
+        return 0
+    if "--staged" not in args:
+        return 0
+    if "'hi'" in subprocess.run(["git", "diff", "--cached"], capture_output=True, text=True, check=True).stdout:
+        print("BLOCKED: 1 mutant(s) survived", file=sys.stderr)
+        return 1
+    if "--no-adversary" not in args:
+        issue = json.loads(subprocess.run(["gh", "issue", "view", "1"], capture_output=True, check=True).stdout)
+        model = issue["labels"][0]["name"].removeprefix("model:")
+        prompt = f"REVIEW {issue['title']} / {issue['body']}"
+        subprocess.run(["claude", "-p", prompt, "--restricted", "--model", model], stdin=subprocess.DEVNULL, stdout=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

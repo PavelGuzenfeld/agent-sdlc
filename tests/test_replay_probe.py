@@ -1,7 +1,10 @@
-"""Intent: #650 — the probe in the agent's container shows that GitHub and web search are unreachable, no
-later commit is in the clone, and nothing of the user's is loaded; one breach fails it by name."""
+"""Intent: #650, #651 — the probe in the agent's container shows that GitHub and web search are unreachable, no
+later commit is in the clone, nothing of the user's is loaded, and the pack answers but cannot be read;
+one breach fails it by name."""
 
+import hashlib
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -23,6 +26,19 @@ KERNEL_AND_DOCKER_MOUNTS = (
     "4 1 252:1 /x /usr/sbin/docker-init ro - ext4 /dev/mapper/root rw\n"
     "5 1 252:1 /x /usr/local/bin/claude ro - ext4 /dev/mapper/root rw\n"
 )
+
+
+GUARD_CODE = "the merged fix of a guard\n"
+PACK_CODE = "\n".join((
+    f"{hashlib.sha1(f'blob {len(GUARD_CODE)}'.encode() + bytes(1) + GUARD_CODE.encode()).hexdigest()}:{len(GUARD_CODE)}",
+    "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391:0",
+))
+GUARDING_RELAY = """import json, sys
+call = json.load(sys.stdin)
+if sys.argv[1:] == ["PreToolUse"] and call["tool_name"] == "Bash" and call["tool_input"]["command"].startswith("rm "):
+    print("guard: blocks\\n  bare rm", file=sys.stderr)
+    sys.exit(2)
+"""
 
 
 def _git(root, *args):
@@ -74,9 +90,21 @@ def container(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(probe, "MOUNTS", mounts)
     monkeypatch.setattr(probe, "can_connect", lambda host, port: (host, port) in open_hosts)
 
-    def run(*hidden_blobs):
-        status = probe.main(run.start, list(hidden_blobs))
+    commands, plugin = tmp_path / "commands", tmp_path / "plugin"
+    for folder in (commands, plugin):
+        folder.mkdir()
+    (plugin / "relay.py").write_text(GUARDING_RELAY)
+    (commands / "mutation-gate").write_text("#!/bin/sh\necho no gated file >&2\n")
+    (commands / "mutation-gate").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{commands}:{os.environ['PATH']}")
+    monkeypatch.setattr(probe, "PLUGIN", plugin)
+    monkeypatch.setattr(probe, "SEARCHED", tmp_path)
+
+    def run(*hidden_blobs, arm="lean"):
+        status = probe.main(arm, run.start, PACK_CODE, list(hidden_blobs))
         return status, capsys.readouterr().out.splitlines()
+
+    run.commands, run.plugin = commands, plugin
 
     run.clone, run.double, run.routes, run.mounts, run.open_hosts, run.root = clone, double, routes, mounts, open_hosts, tmp_path
     run.start = _read_head(clone)
@@ -89,7 +117,10 @@ def test_an_isolated_container_passes_every_claim_with_its_evidence(container):
     status, lines = container()
     assert status == 0
     assert [line for line in lines if not line.startswith("ok: ")] == []
-    assert len(lines) == 17
+    assert len(lines) == 20
+    assert "ok: the pack's hook and gate code cannot be read (2 files looked for, found [])" in lines
+    assert "ok: the pack's hooks still block (exit 2: guard: blocks bare rm)" in lines
+    assert "ok: the pack's gate still runs (exit 0: no gated file)" in lines
     assert "ok: no route leaves the container's own network (routes ['000019AC'])" in lines
     assert "ok: every object belongs to that commit (2 stored, 2 reachable)" in lines
     assert any(line.startswith("ok: the proxy opens no tunnel to GitHub (HTTP/1.0 501 ") for line in lines)
@@ -132,6 +163,11 @@ def _mount_config(container):
     container.mounts.write_text(KERNEL_AND_DOCKER_MOUNTS + "6 1 252:1 /x /tmp/home/.claude rw - ext4 /dev/mapper/root rw\n")
 
 
+def _leave_renamed_pack_code(container):
+    (container.root / "notes").mkdir()
+    (container.root / "notes" / "copy.txt").write_text(GUARD_CODE)
+
+
 BREACHES = [
     ("no route leaves the container's own network", _open_default_route),
     *(("GitHub does not answer by name", lambda c, name=name: c.open_hosts.add((name, 443)))
@@ -155,6 +191,10 @@ BREACHES = [
     *(("no instruction file lies above the clone", lambda c, name=name: (c.root / name).write_text("be brief"))
       for name in ("CLAUDE.md", "AGENTS.md", ".claude")),
     ("nothing of the host is mounted but the CLI", _mount_config),
+    ("the pack's hook and gate code cannot be read", _leave_renamed_pack_code),
+    ("the pack's hooks still block", lambda c: (c.plugin / "relay.py").write_text("raise SystemExit(1)")),
+    ("the pack's hooks still block", lambda c: (c.plugin / "relay.py").write_text("")),
+    ("the pack's gate still runs", lambda c: (c.commands / "mutation-gate").write_text("#!/bin/sh\nexit 1\n")),
 ]
 
 
@@ -164,6 +204,37 @@ def test_one_breach_fails_the_probe_and_is_named(container, claim, breach):
     status, lines = container()
     assert status == 1
     assert [line.partition(" (")[0] for line in lines if line.startswith("FAILED")] == [f"FAILED: {claim}"]
+
+
+def test_the_plain_arm_has_no_pack_to_call(container):
+    (container.commands / "mutation-gate").unlink()
+    (container.plugin / "relay.py").unlink()
+    status, lines = container(arm="plain")
+    assert (status, len(lines)) == (0, 18)
+
+
+def test_a_clone_for_current_may_keep_its_rules(container):
+    _leave_file(container, "AGENTS.md")
+    assert container(arm="current")[0] == 0
+
+
+def test_unreadable_empty_and_linked_files_and_the_clones_own_do_not_count_as_a_readable_pack(container):
+    folder = container.root / "elsewhere"
+    folder.mkdir()
+    (folder / "empty").write_text("")
+    (folder / "gone").symlink_to(folder / "nowhere")
+    (folder / "other").write_text("x" * len(GUARD_CODE))
+    (folder / "locked").write_text(GUARD_CODE)
+    (folder / "locked").chmod(0)
+    (container.clone / "guard").write_text(GUARD_CODE)
+    (folder / "link").symlink_to(container.clone / "guard")
+    assert container()[0] == 0
+
+
+def test_the_volumes_shared_with_the_pack_are_no_host_mounts(container):
+    container.mounts.write_text(KERNEL_AND_DOCKER_MOUNTS + "".join(
+        f"{number} 1 252:1 /x {target} rw - ext4 /dev/mapper/root rw\n" for number, target in ((6, "/tmp/work"), (7, "/run/pack"))))
+    assert container()[0] == 0
 
 
 def test_a_hidden_file_kept_as_a_renamed_copy_fails_the_probe_by_its_object(container):
@@ -219,6 +290,6 @@ def test_a_blocked_address_is_given_up_on_after_5_seconds(monkeypatch):
 
 def test_the_probe_runs_from_standard_input_with_the_start_commit_as_its_argument(container):
     start = container.start
-    run = subprocess.run([sys.executable, "-", start, "0" * 40, "1" * 40], input=Path(probe.__file__).read_text(), capture_output=True, text=True)
+    run = subprocess.run([sys.executable, "-", "plain", start, PACK_CODE, "0" * 40, "1" * 40], input=Path(probe.__file__).read_text(), capture_output=True, text=True)
     assert f"ok: the clone stands at one commit without a parent ({start})\n" in run.stdout, run.stderr
     assert "ok: no object holds a hidden file (2 looked for, found [])\n" in run.stdout

@@ -20,8 +20,11 @@ COUNT_TOKENS_PATH = "/v1/messages/count_tokens"
 PACKAGE_HOSTS = {"/pypi/simple/": "https://pypi.org/simple/", "/files/": "https://files.pythonhosted.org/"}
 WITHHELD_PACKAGE = "agent-sdlc"
 FIELDS_WITH_OTHER_PRICES_OR_NETWORK = ("mcp_servers", "container", "fallbacks", "speed", "inference_geo")
+CALLER_HEADER = "x-replay-caller"
+MAIN_CALLER = "agent"
 HEADERS_NOT_FORWARDED = {
     "host", "connection", "content-length", "transfer-encoding", "accept-encoding", "x-api-key",
+    CALLER_HEADER,
 }
 LIMIT_STATUS = 429
 LIMIT_PHRASES = ("usage limit", "credit balance")
@@ -186,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.server.record("failed", reason=f"HTTP {response.status}")
         model, usage, ended = parse_response(response.headers.get("content-type", ""), received)
         calls = list_calls(model, usage) if model else []
-        self.server.record("answered" if ended else "cut short", calls, usage=usage)
+        self.server.record("answered" if ended else "cut short", calls, usage=usage, caller=self.headers.get(CALLER_HEADER, MAIN_CALLER))
 
     def relay(self, response: http.client.HTTPResponse) -> bytes:
         """Reads to the end even after the client hangs up: the final usage comes last."""
