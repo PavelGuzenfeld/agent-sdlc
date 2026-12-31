@@ -93,7 +93,7 @@ def test_a_streamed_answer_reaches_the_agent_whole_and_is_counted_by_type(start_
     assert '"text": "hello"' in body and body.endswith('{"type": "message_stop"}\n\n')
     assert _entries(tmp_path) == [{
         "outcome": "answered", "calls": [{"model": "claude-sonnet-5-6", "tokens": ONE_CALL}],
-        "usage": {**USAGE, "output_tokens": 50},
+        "usage": {**USAGE, "output_tokens": 50}, "caller": "agent",
     }]
 
 
@@ -106,6 +106,13 @@ def test_the_real_key_replaces_the_agents_and_other_headers_pass(start_proxy):
     assert "authorization" not in headers
     assert seen["path"] == "/v1/messages?beta=true"
     assert seen["body"] == QUESTION
+
+
+def test_a_named_caller_is_recorded_and_the_api_never_sees_the_name(start_proxy, tmp_path):
+    server = start_proxy({"text": "hello"})
+    _ask(server, headers={"X-Replay-Caller": "adversary"})
+    assert _entries(tmp_path)[0]["caller"] == "adversary"
+    assert "x-replay-caller" not in {name.lower() for name in server.api.seen[0]["headers"]}
 
 
 def test_without_a_key_the_agents_own_login_is_passed_on_unchanged(start_proxy):
@@ -162,7 +169,7 @@ def test_an_answer_cut_short_counts_towards_the_cap(start_proxy, tmp_path):
 
 def test_an_answer_cut_before_its_first_event_names_no_model(start_proxy, tmp_path):
     _ask(start_proxy({"text": "hello", "events": 0}))
-    assert _entries(tmp_path) == [{"outcome": "cut short", "calls": [], "usage": {}}]
+    assert _entries(tmp_path) == [{"outcome": "cut short", "calls": [], "usage": {}, "caller": "agent"}]
 
 
 def test_an_api_that_does_not_answer_is_a_failed_call(start_proxy, tmp_path):

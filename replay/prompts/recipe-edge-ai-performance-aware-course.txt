@@ -1,0 +1,7 @@
+How to check your work:
+- Each lesson's tests sit beside its code: `python3 -m pytest -q -p no:cacheprovider <lesson folder>`.
+- Some lessons need a build, a GPU or a board, so their tests fail or skip here before any change.
+- Run the changed script or program once by hand and read what it prints.
+- `git commit` runs the mutation gate on changed Python and C++ files. It changes your changed lines one at a time and refuses the commit when no test fails.
+- For each survivor it names, write the test that catches it. Only when no test could, record it in `.mutation-gate-waivers.toml` with the reason.
+- The gate can take many minutes, so give the commit the longest timeout or run it in the background and wait for it.

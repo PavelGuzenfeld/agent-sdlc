@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+set -eu
+
+case "${1:-}" in
+    -* | "") [ "$REPLAY_ADVERSARY" = on ] || set -- "$@" --no-adversary ;;
+esac
+exec python3 "$CLAUDE_PLUGIN_ROOT/bin/mutation-gate" "$@"

@@ -1,0 +1,3 @@
+/agent-sdlc:verify-generated-diff The review baseline is {base} and the diff under review is {base}..HEAD. The intent is the ticket below. Report the findings only: commit nothing and leave the tree as you found it.
+
+{text}

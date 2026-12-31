@@ -6,16 +6,25 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import tomllib
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from decimal import Decimal
 from pathlib import Path
 
 from probe import HIDDEN_PATHS
 from replay import HERE, render_counts, run_tests
+
+ARMS_ON_CURRENT_PACK = ("current", "current-without-adversary")
+ARMS_WITH_GATE = (*ARMS_ON_CURRENT_PACK, "lean")
+CONFIG_NAME = ".mutation-gate.toml"
+VERIFY_SKILL = "skills/verify-generated-diff"
+PRE_COMMIT_HOOK = "#!/bin/sh\nexec mutation-gate --staged\n"
+VERIFY_LOG = "turn-3-verify.jsonl"
 
 COMMIT_INSTRUCTION = "Commit your work when you are finished."
 TOKENS_PER_PRICE = 1_000_000
@@ -43,22 +52,38 @@ def load_ticket(ticket_id: str) -> tuple[dict, dict]:
 def render_plan(ticket_id: str) -> str:
     ticket, repo = load_ticket(ticket_id)
     pins = load_toml("pins.toml")
+    pack = pins["pack"]
     return " ".join([
         ticket["repo"], repo["url"], repo["image"], ticket["start"], pins["models"][ticket["model"]],
         pins["effort"], pins["claude_code"]["version"], pins["claude_code"]["sha256"],
+        pack["repo"], load_toml("tickets.toml")["repos"][pack["repo"]]["url"], pack["commit"],
     ])
 
 
-def render_prompt(ticket_id: str) -> str:
+def render_prompt(ticket_id: str, arm: str) -> str:
     ticket, _ = load_ticket(ticket_id)
-    return f"{ticket['text'].strip()}\n\n{COMMIT_INSTRUCTION}"
+    text = ticket["text"].strip()
+    if arm == "plain":
+        return f"{text}\n\n{COMMIT_INSTRUCTION}"
+    if arm == "lean":
+        return fill_template("lean", text=text, recipe=load_prompt(f"recipe-{ticket['repo']}"), commit=COMMIT_INSTRUCTION)
+    return fill_template("current", text=text, commit=COMMIT_INSTRUCTION)
+
+
+def load_prompt(name: str) -> str:
+    return (HERE / "prompts" / f"{name}.txt").read_text().strip()
+
+
+def fill_template(name: str, **values: str) -> str:
+    return re.sub(r"\{(\w+)\}", lambda found: values[found[1]], load_prompt(name))
 
 
 def run_git(folder: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=folder, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
-def cut_clone(start: str, mirror: Path, clone: Path) -> str:
+def cut_clone(start: str, mirror: Path, clone: Path, hidden: Sequence[str] = HIDDEN_PATHS,
+              config: Path | None = None, pack: Path | None = None) -> str:
     """The commit is made in a scratch repo, because a fetch by commit id copies only what that commit
     reaches: the hidden files and the history stay behind. FETCH_HEAD would name the scratch repo."""
     clone.mkdir()
@@ -70,12 +95,73 @@ def cut_clone(start: str, mirror: Path, clone: Path) -> str:
             run_git(folder, "config", "user.email", "agent")
         run_git(scratch, "fetch", "-q", "--no-tags", str(mirror), start)
         run_git(scratch, "read-tree", start)
-        run_git(scratch, "rm", "-q", "-r", "--cached", "--ignore-unmatch", "--", *HIDDEN_PATHS)
+        if hidden:
+            run_git(scratch, "rm", "-q", "-r", "--cached", "--ignore-unmatch", "--", *hidden)
+        if config:
+            add_gate_config(scratch, config, pack)
         base = run_git(scratch, "commit-tree", "-m", "start", run_git(scratch, "write-tree"))
         run_git(clone, "fetch", "-q", str(scratch), base)
     run_git(clone, "reset", "-q", "--hard", base)
     (clone / ".git" / "FETCH_HEAD").unlink()
     return base
+
+
+def add_gate_config(scratch: Path, config: Path, pack: Path | None) -> None:
+    """The scratch tree is empty: all it holds afterwards was added here, and all it lacks is no removal."""
+    shutil.copy(config, scratch / CONFIG_NAME)
+    if pack:
+        subprocess.run([sys.executable, str(pack / "bin" / "mutation-gate"), "rules", "sync"],
+                       cwd=scratch, check=True, stdout=subprocess.PIPE)
+    run_git(scratch, "add", "--force", "--ignore-removal", "--", ".")
+
+
+def cut_for_arm(ticket_id: str, arm: str, mirror: Path, clone: Path, pack: Path) -> str:
+    """A repo without a gate config gets one, and in Current the rules too, as the pack's setup does."""
+    ticket, _ = load_ticket(ticket_id)
+    start, is_current = ticket["start"], arm in ARMS_ON_CURRENT_PACK
+    hidden = () if is_current else HIDDEN_PATHS
+    has_config = bool(run_git(mirror, "ls-tree", "--name-only", start, "--", CONFIG_NAME))
+    config = None if has_config or arm not in ARMS_WITH_GATE else HERE / "gate_configs" / f"{ticket['repo']}.toml"
+    base = cut_clone(start, mirror, clone, hidden, config, pack if is_current else None)
+    not_scored = (CONFIG_NAME, *HIDDEN_PATHS) if config else ()
+    (clone.parent / "not-scored").write_text("".join(f":(exclude){path}\n" for path in not_scored))
+    return " ".join([base, *(list_hidden_blobs(start, mirror) if hidden else [])])
+
+
+def equip_arm(ticket_id: str, arm: str, mirror: Path, run: Path) -> None:
+    """The agent's container gets the plugin folder and the git hook; the pack's container gets the rest."""
+    ticket, _ = load_ticket(ticket_id)
+    pack, plugin, hook = run / "pack", run / "plugin", run / "clone" / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text(PRE_COMMIT_HOOK)
+    hook.chmod(0o755)
+    rule_files = pack / "rule_files"
+    rule_files.mkdir()
+    if arm not in ARMS_ON_CURRENT_PACK:
+        for name in run_git(mirror, "ls-tree", "-r", "--name-only", ticket["start"], "--", *HIDDEN_PATHS).splitlines():
+            (rule_files / name).parent.mkdir(parents=True, exist_ok=True)
+            (rule_files / name).write_text(run_git(mirror, "show", f"{ticket['start']}:{name}") + "\n")
+    title, _, body = ticket["text"].strip().partition("\n")
+    model = load_toml("pins.toml")["models"][ticket["model"]]
+    (pack / "issue.json").write_text(json.dumps({"title": title, "body": body.strip(), "labels": [{"name": f"model:{model}"}]}))
+    write_plugin(pack / "tree", plugin, has_skill=arm in ARMS_ON_CURRENT_PACK)
+
+
+def write_plugin(tree: Path, plugin: Path, has_skill: bool) -> None:
+    """One relayed hook per event: the pack's own list of hooks would name the fix of a ticket that added one."""
+    for folder in (plugin / ".claude-plugin", plugin / "hooks"):
+        folder.mkdir(parents=True)
+    manifest = json.loads((tree / ".claude-plugin" / "plugin.json").read_text())
+    (plugin / ".claude-plugin" / "plugin.json").write_text(json.dumps({key: manifest[key] for key in ("name", "version")}))
+    events = json.loads((tree / "hooks" / "hooks.json").read_text())["hooks"]
+    relayed = {
+        event: [{"hooks": [{"type": "command", "command": f"python3 ${{CLAUDE_PLUGIN_ROOT}}/relay.py {event}"}]}]
+        for event in events
+    }
+    (plugin / "hooks" / "hooks.json").write_text(json.dumps({"hooks": relayed}))
+    shutil.copy(HERE / "pack" / "relay.py", plugin)
+    if has_skill:
+        shutil.copytree(tree / VERIFY_SKILL, plugin / VERIFY_SKILL)
 
 
 def list_hidden_blobs(start: str, mirror: Path) -> list[str]:
@@ -92,12 +178,33 @@ def read_turns(run: Path) -> list[dict]:
     return [line for turn in sorted(run.glob("turn-*.jsonl")) for line in read_log(turn)]
 
 
+def read_answer(lines: list[dict]) -> dict:
+    return next((line for line in reversed(lines) if line.get("type") == "result"), {})
+
+
 def read_last_answer(run: Path) -> dict:
-    return next((line for line in reversed(read_turns(run)) if line.get("type") == "result"), {})
+    return read_answer(read_turns(run))
+
+
+def is_cut_off(run: Path) -> bool:
+    return has_outcome(run, "capped") or has_outcome(run, "limited")
+
+
+def render_verify_prompt(ticket_id: str, run: Path, base: str, head: str) -> str:
+    if is_cut_off(run) or head == base:
+        return ""
+    return fill_template("verify", base=base, text=load_ticket(ticket_id)[0]["text"].strip())
+
+
+def render_findings_prompt(run: Path) -> str:
+    answer = read_answer(read_log(run / VERIFY_LOG))
+    if is_cut_off(run) or answer.get("is_error", True):
+        return ""
+    return fill_template("findings", report="\n\n".join([*answer.get("earlier_results", []), answer["result"]]))
 
 
 def wants_reply(run: Path, start: str, head: str) -> bool:
-    if has_outcome(run, "capped") or has_outcome(run, "limited"):
+    if is_cut_off(run):
         return False
     return head == start or (read_last_answer(run).get("result") or "").rstrip().endswith("?")
 
@@ -151,14 +258,35 @@ def render_costs(entries: list[dict], prices: dict) -> list[str]:
     return lines
 
 
-def list_loaded_rules(request: dict, mirror: Path, start: str) -> list[str]:
+def list_loaded_rules(request: dict, mirror: Path, start: str, pack_rules: Path) -> list[str]:
+    """The pack's rules count too: a repo that had none before the arm was set up has nothing else to find."""
     sent = json.dumps(request)
     names = run_git(mirror, "ls-tree", "-r", "--name-only", start, "--", *HIDDEN_PATHS, ".claude").splitlines()
+    texts = {name: run_git(mirror, "show", f"{start}:{name}") for name in names if name.endswith(".md")}
+    texts |= {f"pack rules/{path.name}": path.read_text() for path in sorted(pack_rules.glob("*.md"))}
     return [
-        name for name in names if name.endswith(".md")
-        and any(len(line) >= SHORTEST_TELLING_RULE and json.dumps(line)[1:-1] in sent
-                for line in run_git(mirror, "show", f"{start}:{name}").splitlines())
+        name for name, text in texts.items()
+        if any(len(line) >= SHORTEST_TELLING_RULE and json.dumps(line)[1:-1] in sent for line in text.splitlines())
     ]
+
+
+def render_callers(entries: list[dict]) -> str:
+    calls, tokens = Counter(), Counter()
+    for entry in entries:
+        for call in entry["calls"]:
+            calls[entry["caller"]] += 1
+            tokens[entry["caller"]] += sum(call["tokens"].values())
+    return f"calls by: {', '.join(f'{caller} {count} ({tokens[caller]} tokens)' for caller, count in calls.items()) or 'none'}"
+
+
+def render_pack_calls(run: Path) -> str:
+    """Written by the pack's own container, so it shows the hooks and the gate that ran, whoever started them."""
+    statuses = defaultdict(Counter)
+    for call in read_log(run / "pack" / "calls.jsonl"):
+        statuses[" ".join([call["kind"], *call["args"][:1]])][call["status"]] += 1
+    shown = (f"{name} {', '.join(f'{count} x exit {status}' for status, count in sorted(counts.items()))}"
+             for name, counts in sorted(statuses.items()))
+    return f"pack ran: {'; '.join(shown) or 'nothing'}"
 
 
 def render_pack_use(run: Path) -> str:
@@ -185,7 +313,7 @@ def render_context(run: Path, mirror: Path, start: str) -> list[str]:
     found = {
         "effort": [request.get("output_config", {}).get("effort", "none")],
         "tools": [tool["name"] for tool in request.get("tools", [])],
-        "repo rules": list_loaded_rules(request, mirror, start),
+        "rules": list_loaded_rules(request, mirror, start, run / "pack" / "tree" / "rules"),
         "MCP servers": [server["name"] for server in started.get("mcp_servers", [])],
         "added plugins": plugins,
     }
@@ -216,10 +344,12 @@ def score_run(ticket_id: str, arm: str, mirror: Path, run: Path, image_id: str, 
         *render_costs(entries, pins["prices"]),
         f"requests: {', '.join(f'{count} {name}' for name, count in requests.items()) or 'none'}",
         *(f"  {count} x {reason}" for reason, count in reasons.items()),
+        render_callers(entries),
         f"fixed reply: {'sent' if (run / 'turn-2.jsonl').exists() else 'not sent'}",
         f"agent ended: {'with an error' if answer.get('is_error', True) else 'normally'}",
         *render_context(run, mirror, ticket["start"]),
         render_pack_use(run),
+        render_pack_calls(run),
     ]
     return [f"{ticket_id} {arm}: {verdict} ({outcome})", *(f"  {line}" for line in details)]
 
@@ -227,12 +357,25 @@ def score_run(ticket_id: str, arm: str, mirror: Path, run: Path, image_id: str, 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="arm")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("plan", "prompt"):
-        commands.add_parser(name).add_argument("id")
+    commands.add_parser("plan").add_argument("id")
+    prompt = commands.add_parser("prompt")
+    prompt.add_argument("id")
+    prompt.add_argument("arm")
     cut = commands.add_parser("cut")
-    cut.add_argument("id")
-    cut.add_argument("mirror", type=Path)
+    equip = commands.add_parser("equip")
+    for command in (cut, equip):
+        command.add_argument("id")
+        command.add_argument("arm")
+        command.add_argument("mirror", type=Path)
     cut.add_argument("clone", type=Path)
+    cut.add_argument("pack", type=Path)
+    equip.add_argument("run", type=Path)
+    verify = commands.add_parser("verify-prompt")
+    verify.add_argument("id")
+    verify.add_argument("run", type=Path)
+    verify.add_argument("base")
+    verify.add_argument("head")
+    commands.add_parser("findings-prompt").add_argument("run", type=Path)
     reply = commands.add_parser("wants-reply")
     reply.add_argument("run", type=Path)
     reply.add_argument("start")
@@ -251,10 +394,15 @@ def main(argv: list[str]) -> int:
     if args.command == "plan":
         print(render_plan(args.id))
     elif args.command == "prompt":
-        print(render_prompt(args.id))
+        print(render_prompt(args.id, args.arm))
     elif args.command == "cut":
-        start = load_ticket(args.id)[0]["start"]
-        print(cut_clone(start, args.mirror, args.clone), *list_hidden_blobs(start, args.mirror))
+        print(cut_for_arm(args.id, args.arm, args.mirror, args.clone, args.pack))
+    elif args.command == "equip":
+        equip_arm(args.id, args.arm, args.mirror, args.run)
+    elif args.command == "verify-prompt":
+        print(render_verify_prompt(args.id, args.run, args.base, args.head), end="")
+    elif args.command == "findings-prompt":
+        print(render_findings_prompt(args.run), end="")
     elif args.command == "wants-reply":
         print("yes" if wants_reply(args.run, args.start, args.head) else "no")
     elif args.command == "withhold":

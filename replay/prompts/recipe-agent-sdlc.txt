@@ -1,0 +1,7 @@
+How to check your work:
+- Python tests: `python3 -m pytest -q -p no:cacheprovider <test files>`. Shell tests: `sh tests/<name>.sh`.
+- Run the changed command, hook or script once by hand and read what it prints.
+- Some tests read `AGENTS.md`, `.claude/rules/` or `rules/`. Those files are not in this clone, so these tests fail before any change.
+- `git commit` runs the mutation gate. It changes your changed lines one at a time and refuses the commit when no test fails.
+- For each survivor it names, write the test that catches it. Only when no test could, record it in `.mutation-gate-waivers.toml` with the reason.
+- The gate can take many minutes, so give the commit the longest timeout or run it in the background and wait for it.

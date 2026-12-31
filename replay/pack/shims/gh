@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+set -eu
+
+[ "${1:-} ${2:-}" = "issue view" ] || { echo "gh: the replay answers only 'issue view'" >&2; exit 1; }
+cat "$REPLAY_PACK_RUN/issue.json"

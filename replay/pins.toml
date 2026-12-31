@@ -4,6 +4,10 @@ effort = "medium"
 version = "2.1.358"
 sha256 = "b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5"
 
+[pack]
+repo = "agent-sdlc"
+commit = "2295cb084a4f45ba8a9a7ef999596d831c989585"
+
 [models]
 sonnet = "claude-sonnet-5-6"
 opus = "claude-opus-5-6"

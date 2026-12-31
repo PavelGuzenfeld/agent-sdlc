@@ -1,0 +1,7 @@
+{"hooks": {
+  "PreToolUse": [
+    {"matcher": "Bash", "hooks": [{"type": "command", "command": "sh ${CLAUDE_PLUGIN_ROOT}/bin/guard.sh"}]},
+    {"matcher": "Edit|Write", "hooks": [{"type": "command", "command": "exit 2"}]}
+  ],
+  "Stop": [{"hooks": [{"type": "command", "command": "mutation-gate --worktree"}]}]
+}}

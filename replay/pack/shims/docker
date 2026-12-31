@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""The ticket's container already is the test image, so a gate config that starts one runs its command here."""
+
+import os
+import sys
+from pathlib import Path
+
+FLAGS_WITH_VALUE = {"-u", "--user", "-e", "-v", "-w", "--name"}
+
+
+def main(command: str, *rest: str) -> None:
+    if command == "build":
+        sys.stdin.read()
+    if command != "run":
+        return
+    env, words = dict(os.environ), list(rest)
+    while words[0].startswith("-"):
+        flag = words.pop(0)
+        value = words.pop(0) if flag in FLAGS_WITH_VALUE else ""
+        if flag == "-e":
+            name, _, env[name] = value.partition("=")
+    shims = str(Path(__file__).resolve().parent)
+    env["PATH"] = ":".join(folder for folder in env["PATH"].split(":") if folder != shims)
+    os.execvpe(words[1], words[1:], env)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
