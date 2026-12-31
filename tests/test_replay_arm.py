@@ -298,6 +298,13 @@ def test_the_agent_container_mounts_only_the_cli_and_has_no_network_but_its_own(
     assert f"network rm {network}" in calls
 
 
+def test_a_script_container_left_on_the_network_is_caught(run_ticket):
+    run_ticket(FIX, DONE)
+    offline = [call for call in run_ticket.docker_calls() if call.startswith("run --rm ")]
+    assert {"score", "withhold"} <= {word for call in offline for word in call.split()}
+    assert [call for call in offline if " --network none " not in call] == []
+
+
 def test_a_failed_probe_stops_the_run_before_any_model_call(run_ticket):
     run = run_ticket(FIX, DONE, PROBE_STATUS="1", REPLAY_API_URL="")
     assert run.returncode == 1
