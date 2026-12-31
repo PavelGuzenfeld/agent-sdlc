@@ -106,9 +106,9 @@ def gate(consumer, monkeypatch, capsys):
     monkeypatch.setenv("PATH", consumer.path)
     monkeypatch.chdir(consumer.root)
 
-    def run(mode: str = "--staged") -> str:
+    def run(*flags: str) -> str:
         monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"cwd": str(consumer.root)})))
-        assert cli.main([mode]) == 0
+        assert cli.main(list(flags) or ["--staged"]) == 0
         return capsys.readouterr().err
 
     return run
@@ -185,9 +185,9 @@ def test_review_quoting_a_failure_message_is_not_counted_as_a_round(consumer, ga
 def test_adversary_stays_off_outside_ticket_branches(consumer, gate, leave_ticket_branch):
     leave_ticket_branch(consumer)
     consumer.stage_age_limit(18)
-    reports = [cli.main(["--staged", "--user-prompt", "Adults only."]) for _ in range(3)]
+    reports = [gate("--staged", "--user-prompt", "Adults only.") for _ in range(3)]
 
-    assert reports == [0, 0, 0]
+    assert [ROUNDS_USED in r for r in reports] == [False, False, False]
     assert consumer.count_reviews() == 3
 
 
@@ -197,6 +197,26 @@ def test_reused_branch_name_inherits_the_deleted_branchs_rounds(consumer, gate, 
     consumer.git("checkout", "-q", "main")
     consumer.git("branch", "-D", TICKET_BRANCH)
     consumer.create_branch(TICKET_BRANCH, created_at=1_700_000_001)
+
+    assert [ROUNDS_USED in gate() for _ in range(3)] == [False, False, True]
+    assert consumer.count_reviews() == 4
+
+
+def test_ticket_branches_draw_on_one_shared_count(consumer, gate, ticket_branch):
+    gate()
+    gate()
+    consumer.create_branch("43-age-ceiling")
+    second_branch = [ROUNDS_USED in gate() for _ in range(3)]
+    consumer.git("checkout", "-q", TICKET_BRANCH)
+
+    assert second_branch == [False, False, True]
+    assert ROUNDS_USED in gate()
+    assert consumer.count_reviews() == 4
+
+
+def test_pass_without_an_adversary_uses_up_a_round(consumer, gate, ticket_branch):
+    for _ in range(2):
+        gate("--staged", "--no-adversary")
 
     assert [ROUNDS_USED in gate() for _ in range(3)] == [False, False, True]
 
