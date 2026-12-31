@@ -701,3 +701,40 @@ def test_status_reads_pr_ci_from_the_bucket_field_and_reports_cancel_apart_from_
     normalized = " ".join((Path(__file__).parents[2] / "commands" / "status.md").read_text().split())
     assert "CI from `gh pr checks --json bucket`" in normalized
     assert "a `cancel` bucket is reported as cancelled, apart from `fail`, and is not a failing check in \"Needs you\"" in normalized
+
+
+def test_secret_entry_step_is_handled_outside_the_wizard_or_saved_unchecked():
+    """Intent: #658."""
+    root = Path(__file__).parents[2]
+    kata, runby, wizard = (
+        " ".join((root / path).read_text().split())
+        for path in ("commands/kata.md", "commands/runby.md", "skills/wizard/SKILL.md")
+    )
+    assert "A step where a person enters a secret, whether kata or the agent hits it, goes to `/wizard`" in kata
+    assert "A step where the user enters a secret goes to `/wizard`, never into the chat." in runby
+    assert "Before saving a secret, `expect` its prefix and its length" in wizard
+    assert "never `probe`, which prints the value it was given" in wizard
+
+
+def test_kata_worker_polls_a_running_gate_instead_of_ending_its_turn():
+    """Intent: #659."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
+    assert "Every gate or verify run goes in the background, and the agent ends its turn until it reports." in normalized
+
+
+def test_kata_bootstrap_outside_a_worktree_writes_no_templates_on_a_bare_checkout():
+    """Intent: #661."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
+    assert (
+        "Before it adds any `model:*` label and before any dispatch it creates the first ticket's or batch's worktree, as Dispatch describes, and runs "
+        '`sh "${CLAUDE_PLUGIN_ROOT}/bin/sdlc-bootstrap"` inside it'
+    ) in normalized
+    assert "never commits them: the agent's brief names them as files to leave out of every commit" in normalized
+    assert "Also delete the template files `sdlc-bootstrap` wrote there: untracked, they block the removal" in normalized
+    assert "running `sdlc-bootstrap` on a branch of their own writes them again, to commit" in normalized
+
+
+def test_kata_branch_delete_sharing_the_merge_command_is_blocked_by_the_guardrail():
+    """Intent: #662."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
+    assert "then, in a separate call after the merge, deletes the branch with `git branch -D`" in normalized

@@ -45,6 +45,7 @@ open: say so and stop.
 - An answer is banked, not carried out, until the queue is empty.
 - When the user raises something else mid-interview, handle it, then ask the next
   queued question in the same reply. The same holds when a background task reports.
+- A step where the user enters a secret goes to `/wizard`, never into the chat.
 
 ## Ending the questions early
 

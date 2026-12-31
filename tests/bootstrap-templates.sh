@@ -110,6 +110,16 @@ for existing in pull_request_template.md docs/PULL_REQUEST_TEMPLATE.md docs/PULL
     [ -e "$scratch/repo/.github/ISSUE_TEMPLATE/bug.yml" ] || fail "issue forms skipped because of $existing"
 done
 
+fresh_repo
+git -C "$scratch/repo" -c user.email=t -c user.name=t commit -q --allow-empty -m init
+git clone -q --bare "$scratch/repo" "$scratch/bare.git"
+rm -rf "$scratch/repo"
+git -C "$scratch/bare.git" worktree add -q -b ticket "$scratch/repo"
+run_bootstrap || fail "run exited non-zero in a worktree of a bare repo"
+for file in $templates; do
+    cmp -s "$dir/$file" "$scratch/repo/$file" || fail "$file not written in a worktree of a bare repo"
+done
+
 (cd "$dir" && STUB_SLUG=acme/widgets sh bin/sdlc-bootstrap > "$scratch/out" 2>&1)
 ! grep -q '^wrote ' "$scratch/out" || fail "bootstrap in the pack itself wrote files"
 [ -z "$(git -C "$dir" status --porcelain .github/ISSUE_TEMPLATE .github/pull_request_template.md)" ] || fail "bootstrap in the pack changed .github"
