@@ -20,9 +20,18 @@ The main session's ticket-to-merge loop. It dispatches; it never implements.
   Batching only happens in whole-queue `/kata`. Naming a ticket in plain
   English is the same authorisation as the label.
 
+A blocker is an issue named by the ticket's `Blocked by:` body line or by
+GitHub's blocked-by relation (`dependencies/blocked_by`); either one naming an
+open issue blocks. `/kata` leaves every ticket with an open blocker out of
+dispatch and out of batches, and names each one with its blocker to the user.
+`/kata <N>` on such a ticket stops and names the blocker, before any question,
+label, assignment or worktree.
+
 A run works the queue as it stood when it started, assignees included; a
 mid-run reassignment takes effect on the next `/kata`. A ticket filed while
 it runs waits for the next `/kata`.
+A left-out ticket stays in that queue: kata reads its blockers again after each
+merge and that merge's closes, and dispatches it once none is open.
 
 Read each ticket's `model:<name>` label before dispatch. Triage adding it is
 the approval, so kata never adds a `model:*` label at dispatch. Before it
@@ -50,16 +59,18 @@ across the tickets grouped for it above.
 Same repo: sequential, unless the tickets touch disjoint paths, in which case
 run them in parallel. Different repos: always parallel.
 
-The orchestrator creates the worktree itself — `git worktree add --lock -b
-<N>-<slug> ../<repo>-<N>-<slug> origin/main` — and hands the agent that path.
-A batch keeps the same branch shape, named for its oldest ticket, so the
+The orchestrator creates the worktree itself, after `git fetch origin` —
+`git worktree add --lock -b <N>-<slug> ../<repo>-<N>-<slug> origin/<base>` — and
+hands the agent that path. `<base>` is the integration branch that the ticket or
+its decision record (its parent) names, otherwise `main`. A batch shares one
+`<base>`, keeps the same branch shape and is named for its oldest ticket, so the
 gate's adversary still reads a ticket number off it. Never the Agent tool's
 `isolation: "worktree"`: it auto-names the branch `worktree-agent-<id>`, and
 the gate's adversary can't read a ticket off that.
 
 Spawn a fresh implementation agent per ticket or per batch, with every
 ticket's number and body, the shared `model:<name>` label as the agent's
-model override, and the worktree's path. The brief also states the acceptance
+model override, and the worktree's path and `<base>`. The brief also states the acceptance
 outcome in one sentence, naming the whole UI element for a UI ticket. The
 agent works from that body and does not loop `gh issue view` over linked issues unless a ticket names one it
 needs. The agent:
@@ -73,7 +84,8 @@ needs. The agent:
    instead of running a third gated commit. A waiver is fine only when it is an
    equivalence waiver proved by rebuild-and-diff — any other waiver stops the
    agent the same way.
-4. Pushes, then opens one PR with `--assignee @me`, a `Closes #N` line per
+4. Pushes, then opens one PR with `--assignee @me` and `--base <base>`, a
+   `Closes #N` line per
    ticket still in it, a relations line copied from the ticket body per
    `rules/tickets.md`, which does not count against the three sentences (the
    worker does not read linked issues), at most three plain sentences on what
@@ -130,7 +142,8 @@ removes the worktree, then, in a separate call after the merge, deletes the
 branch with `git branch -D`, which the guardrail allows once the branch's tip is
 that merged PR's head or an ancestor of it. It checks a command before any of it
 runs, so one that also merges finds no merged PR. The merge closes every ticket
-still in it through its own `Closes #N` line.
+still in it through its own `Closes #N` line. A merge into an integration branch
+closes none, so kata closes them per `rules/tickets.md`.
 
 Before `git worktree remove`, hand the tree back to the user. When
 `find <worktree> -user root` lists anything, a container left root-owned files:
@@ -162,6 +175,8 @@ following. Access goes through the Atlassian MCP, and every call passes
   a missing transition is reported and the run stops, never guessed.
 - Relations: the issue's parent field, and the "Blocks" link type for
   blocked-by; a missing link type is reported, never guessed.
+  A Jira blocker is read from the "Blocks" link alone, and is open while its
+  status category is not Done.
 
 ## Acceptance
 
@@ -180,3 +195,8 @@ only the first, on haiku.
 
 `/kata` over one `model:sonnet` ticket assigned to `@me` and one
 `model:sonnet` ticket assigned to someone else dispatches only the first.
+
+`/kata` over ticket #3 and a ticket #4 it blocks, under a decision record that
+names an integration branch, dispatches only #3 and names #4 with its blocker.
+Once #3 is merged there and closed, #4's worktree starts from that branch and
+its PR targets it.
