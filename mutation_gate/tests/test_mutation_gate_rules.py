@@ -738,3 +738,53 @@ def test_kata_branch_delete_sharing_the_merge_command_is_blocked_by_the_guardrai
     """Intent: #662."""
     normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
     assert "then, in a separate call after the merge, deletes the branch with `git branch -D`" in normalized
+
+
+def test_kata_dispatches_a_ticket_whose_blocker_is_still_open():
+    """Intent: #657."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
+    assert (
+        "A blocker is an issue named by the ticket's `Blocked by:` body line or by GitHub's blocked-by relation (`dependencies/blocked_by`); "
+        "either one naming an open issue blocks."
+    ) in normalized
+    assert (
+        "`/kata` leaves every ticket with an open blocker out of dispatch and out of batches, "
+        "and names each one with its blocker to the user."
+    ) in normalized
+    assert 'A Jira blocker is read from the "Blocks" link alone, and is open while its status category is not Done.' in normalized
+    assert "dispatches only #3 and names #4 with its blocker." in normalized
+
+
+def test_kata_single_ticket_run_proceeds_past_an_open_blocker():
+    """Intent: #657."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
+    assert (
+        "`/kata <N>` on such a ticket stops and names the blocker, before any question, label, assignment or worktree."
+    ) in normalized
+
+
+def test_kata_leaves_a_ticket_undispatched_after_its_blocker_closes_mid_run():
+    """Intent: #657."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
+    assert (
+        "A left-out ticket stays in that queue: kata reads its blockers again after each merge and that merge's closes, "
+        "and dispatches it once none is open."
+    ) in normalized
+
+
+def test_kata_branches_an_integration_plan_step_from_main():
+    """Intent: #657."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
+    assert "`git worktree add --lock -b <N>-<slug> ../<repo>-<N>-<slug> origin/<base>`" in normalized
+    assert (
+        "`<base>` is the integration branch that the ticket or its decision record (its parent) names, otherwise `main`."
+    ) in normalized
+    assert "`git fetch origin`" in normalized
+    assert "the worktree's path and `<base>`" in normalized
+    assert "opens one PR with `--assignee @me` and `--base <base>`" in normalized
+
+
+def test_kata_leaves_tickets_open_after_a_merge_into_an_integration_branch():
+    """Intent: #657."""
+    normalized = " ".join((Path(__file__).parents[2] / "commands" / "kata.md").read_text().split())
+    assert "A merge into an integration branch closes none, so kata closes them per `rules/tickets.md`." in normalized
