@@ -1,0 +1,23 @@
+Review one change to this repository for serious defects. The change is already applied to the files in this folder. It was made to answer this ticket:
+
+<ticket>
+{text}
+</ticket>
+
+<change>
+{diff}
+</change>
+
+A serious defect is one of these:
+- wrong behaviour: the change does something wrong that the ticket covers
+- regression: something that worked before the change no longer works
+- data loss
+- security hole
+
+Style, naming, docs, missing tests and anything the ticket leaves open are not serious defects. Report each defect once. A change without a serious defect is a normal result.
+
+Prove each defect with a pytest file that holds one test function. The test fails on an assertion because of the defect, and passes on every correct solution of the ticket. Another solution may use other names, files and wording, so the test goes through a command, script or function that the ticket names or that was there before the change. It is copied into a new folder at the top of the repository and run from the top of the repository, without a network. Run it here and see it fail.
+
+Leave your result in the folder `~/review`:
+- `findings.json`: a list with one entry per defect, `{"file": "test_example.py", "kind": "wrong behaviour", "summary": "one sentence"}`, where kind is `wrong behaviour`, `regression`, `data loss` or `security hole`. The list is empty when there is no defect.
+- the test file each entry names. When you believe in a defect but cannot prove it, leave `file` empty.

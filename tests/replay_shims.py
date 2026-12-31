@@ -111,7 +111,7 @@ def docker(command, *args):
         outer = {name: value for name, value in os.environ.items() if name != "CLAUDE_CODE_OAUTH_TOKEN"}
         outer["PATH"] = f"{STATE}/usr/local/bin:{outer['PATH']}"
         if words[:2] == ["python3", "-"]:
-            if words[2] != "plain":
+            if words[2] not in ("plain", "review"):
                 subprocess.run(["mutation-gate", "--gated-files"], cwd=where, env={**outer, **env}, check=True)
             print(f"ok: probed {words[2]} at {words[3]}")
             started = socket.socket().connect_ex(("127.0.0.1", int(PORT))) == 0
