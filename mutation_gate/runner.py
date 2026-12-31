@@ -38,6 +38,7 @@ SIGKILL_EXIT_CODES = frozenset({128 + signal.SIGKILL, -signal.SIGKILL})
 ERROR_LINE_PATTERN = rb"^(?:E\s+|(?:FAILED|ERROR) \S+ - )?[\w.]+: "
 DOCKER_LINE_PATTERN = rb"^(?:[\w.]+: )?"
 UNREACHABLE_DOCKER_CAUSE = "no reachable docker daemon"
+DOCKER_COMMAND_RE = re.compile(r"\bdocker\s")
 ENVIRONMENT_FAILURE_CAUSES = {
     ERROR_LINE_PATTERN + rb"CUDA out of memory": "a GPU out-of-memory error",
     DOCKER_LINE_PATTERN + rb"Cannot connect to the Docker daemon": "no reachable docker daemon",
@@ -232,7 +233,7 @@ def _refuse_ssh_failure(returncode: int) -> None:
 
 
 class EnvironmentUnavailable(GateError):
-    """The gate itself confirmed that no test could run, so no edit can have caused it."""
+    """A docker command reported the daemon unreachable and the gate's own probe agreed."""
 
 
 def _environment_causes(out: bytes) -> list[str]:
@@ -259,7 +260,15 @@ def _is_docker_daemon_unreachable() -> bool:
     return probe.returncode != 0
 
 
-def _refuse_environment_failure(returncode: int, found: list[str]) -> None:
+def _is_docker_outage(command: str, found: list[str]) -> bool:
+    return bool(
+        UNREACHABLE_DOCKER_CAUSE in found
+        and DOCKER_COMMAND_RE.search(command)
+        and _is_docker_daemon_unreachable()
+    )
+
+
+def _refuse_environment_failure(command: str, returncode: int, found: list[str]) -> None:
     """Bare `MemoryError` is no marker: a mutant can raise it in plain code, a real kill.
     A marker counts only where ERROR_LINE_PATTERN puts it on an error line: pytest
     echoes test source and frame arguments, and a marker there is test code (#465)."""
@@ -268,7 +277,7 @@ def _refuse_environment_failure(returncode: int, found: list[str]) -> None:
         cause = f"was killed by SIGKILL (exit {returncode}), as the out-of-memory killer does"
     elif returncode != 0 and found:
         cause = f"reported {found[0]} and exited {returncode}"
-        if UNREACHABLE_DOCKER_CAUSE in found and _is_docker_daemon_unreachable():
+        if _is_docker_outage(command, found):
             refusal = EnvironmentUnavailable
     else:
         return
@@ -322,7 +331,7 @@ def run_capped(repo: Repo, command: str, timeout: float | None = None) -> str:
         return TIMED_OUT
     _refuse_ssh_failure(proc.returncode)
     out = out or b""
-    _refuse_environment_failure(proc.returncode, _environment_causes(out))
+    _refuse_environment_failure(command, proc.returncode, _environment_causes(out))
     if proc.returncode in PYTEST_ABORT_EXIT_CODES:
         return ABORTED
     if proc.returncode != 0:
@@ -396,8 +405,8 @@ def _baseline_outcome(repo: Repo, command: str, timeout: float | None) -> str:
     _refuse_ssh_failure(proc.returncode)
     if proc.returncode != 0:
         found = _environment_causes(out)
-        if UNREACHABLE_DOCKER_CAUSE in found and _is_docker_daemon_unreachable():
-            _refuse_environment_failure(proc.returncode, found)
+        if _is_docker_outage(command, found):
+            _refuse_environment_failure(command, proc.returncode, found)
         if _looks_like_collection_failure(proc.returncode, out):
             return BASELINE_COLLECTION_FAILED
         return FAILED

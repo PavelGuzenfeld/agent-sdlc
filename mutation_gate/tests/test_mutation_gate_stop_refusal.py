@@ -294,18 +294,18 @@ def test_red_baseline_is_downgraded_after_a_reported_docker_outage(consumer, gat
     assert [gate()[0] for _ in range(3)] == [2, 2, 2]
 
 
-@pytest.mark.parametrize(("build", "is_daemon_up"), [
-    (NO_DAEMON, True),
-    (RED_TESTS, False),
-    (f"echo 'E   assert 0'; {NO_DAEMON}", False),
+@pytest.mark.parametrize(("build", "is_daemon_up", "cause"), [
+    (NO_DAEMON, True, "reported no reachable docker daemon"),
+    (RED_TESTS, False, "baseline suite failed"),
+    (f"echo 'E   assert 0'; {NO_DAEMON}", False, "baseline suite failed"),
 ], ids=["printed-by-the-tests", "unrelated-failure", "after-a-test-failure"])
-def test_failing_tests_pass_the_stop_hook_as_a_docker_outage(consumer, gate, docker_path, build, is_daemon_up):
+def test_failing_tests_pass_the_stop_hook_as_a_docker_outage(consumer, gate, docker_path, build, is_daemon_up, cause):
     _change_tested_source(consumer)
     _install_docker(consumer, build, is_daemon_up)
 
     first, report = gate()
 
-    assert "baseline suite failed" in report or "reported no reachable docker daemon" in report
+    assert cause in report
     assert [first, gate()[0]] == [2, 2]
 
 
@@ -422,3 +422,26 @@ def test_red_baseline_passes_the_stop_hook_on_a_later_stop(consumer):
 
     assert [stop.returncode for stop in stops] == [2, 2, 2]
     assert "baseline suite failed" in stops[-1].stderr
+
+
+def test_docker_error_printed_by_a_suite_without_docker_stops_blocking(consumer, gate, docker_path):
+    _executable(consumer.bin / "suite", f"#!/bin/sh\n{NO_DAEMON}\n")
+    _change_tested_source(consumer, DOCKER_CONFIG.replace("docker build .", "suite"))
+    _install_docker(consumer, NO_DAEMON)
+
+    first, report = gate()
+
+    assert "reported no reachable docker daemon" in report
+    assert [first, gate()[0]] == [2, 2]
+
+
+def test_ssh_failure_stops_blocking(consumer, gate, docker_path, monkeypatch):
+    _change_tested_source(consumer)
+    _executable(consumer.bin / "rsync", "#!/bin/sh\nexit 0\n")
+    _executable(consumer.bin / "ssh", "#!/bin/sh\nexit 255\n")
+    monkeypatch.setenv(runner.REMOTE_ENV, "elsewhere")
+
+    first, report = gate()
+
+    assert "ssh to elsewhere failed" in report
+    assert [first, gate()[0]] == [2, 2]
