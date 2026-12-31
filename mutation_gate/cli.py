@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import adversary, check_config, commit_msg, coverage_map, diff_discipline, model_vv, mutants, no_comments, no_leaks, no_new_docs, rules, runner, token, vocabulary, vocabulary_check, vocabulary_path, vocabulary_wordnet, waivers
-from .repo import CACHE_ROOT, CONFIG_NAME, GateError, discover, git, skip_reason
+from .repo import CACHE_ROOT, CONFIG_NAME, Config, GateError, Repo, discover, git, skip_reason
 
 
 TIMEOUT_FACTOR = 6.0
@@ -240,7 +240,8 @@ def _gdscript_narrow_tests(repo, rel: str) -> list[str]:
 
 
 def _gate_file(
-    repo, rel: str, lines: set[int], wvs, on_demand: bool = False, staged: bool = True
+    repo, rel: str, lines: set[int], wvs, on_demand: bool = False, staged: bool = True,
+    survivors: list | None = None,
 ) -> tuple[bool, list, list]:
     """Returns (blocked, survivors, candidate test paths) for one changed file."""
     cands = coverage_map.candidates(repo, rel)
@@ -292,7 +293,8 @@ def _gate_file(
     full_set_timeout = None
     proven_green = covering
 
-    survivors, blocked, timed_out = [], False, 0
+    survivors = [] if survivors is None else survivors
+    blocked, timed_out = False, 0
     every = _every_mutant(repo, rel) if any(w.text and w.file == rel for w in wvs) else []
     source_lines = _source_lines(repo, rel) if every else []
     total = len(generated)
@@ -436,6 +438,18 @@ def _line_numbers(text: str) -> set[int]:
     return {int(part) for part in parts}
 
 
+def _discover(cwd: Path | None) -> Repo:
+    try:
+        return discover(cwd)
+    except ValueError as exc:
+        raise GateError(f"{CONFIG_NAME}: {exc}") from exc
+
+
+def _unconfigured_repo(cwd: Path | None) -> Repo:
+    root = Path(git("rev-parse", "--show-toplevel", cwd=cwd or Path.cwd()).strip())
+    return Repo(root=root, origin="", remotes=(), config=Config())
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["rules"]:
@@ -472,15 +486,21 @@ def main(argv: list[str] | None = None) -> int:
     staged = args.staged or not args.worktree
 
     payload = _stop_hook_payload() if args.worktree else {}
-    cwd = payload.get("cwd")
+    cwd = Path(payload["cwd"]) if payload.get("cwd") else None
+    session_id = None if staged else payload.get("session_id")
     try:
-        repo = discover(Path(cwd) if cwd else None)
+        repo = _discover(cwd)
     except GateError as exc:
         if "not a git repository" in str(exc):
             _emit("mutation-gate skipped: not a git repository")
             return 0
         _emit(f"mutation-gate refused: {exc}")
-        return 2
+        if not session_id:
+            return 2
+        try:
+            return _stop_code(_unconfigured_repo(cwd), str(session_id), 2, True)
+        except GateError:
+            return 2
 
     reason = skip_reason(repo)
     if reason:
@@ -501,20 +521,19 @@ def main(argv: list[str] | None = None) -> int:
         _emit(f"mutation-gate refused: {exc}")
         return 2
     try:
-        args.tests_started = False
+        args.is_refusal_repeatable = True
         code = _run(repo, args, staged, payload.get("transcript_path"))
-        session_id = payload.get("session_id")
-        if staged or not session_id:
+        if not session_id:
             return code
-        return _stop_code(repo, str(session_id), code, args.tests_started)
+        return _stop_code(repo, str(session_id), code, args.is_refusal_repeatable)
     finally:
         lock.__exit__(None, None, None)
 
 
-def _stop_code(repo, session_id: str, code: int, tests_started: bool) -> int:
+def _stop_code(repo, session_id: str, code: int, is_refusal_repeatable: bool) -> int:
     """Exit 2 makes the host continue the turn, so an unfixable refusal loops (#663)."""
     try:
-        repeated = token.is_repeat_refusal(repo, session_id, code == 2 and not tests_started)
+        repeated = token.is_repeat_refusal(repo, session_id, code == 2 and is_refusal_repeatable)
     except (GateError, OSError):
         return code
     if not repeated:
@@ -654,18 +673,23 @@ def _run(repo, args, staged: bool, transcript_path: str | None = None) -> int:
         return 0
 
     _emit(f"mutation-gate: {len(changed)} changed source file(s)")
-    args.tests_started = True
-    all_survivors, all_cands, blocked = [], [], False
+    args.is_refusal_repeatable = False
+    all_survivors, all_cands, blocked, file_survivors = [], [], False, []
     try:
         for rel, lines in sorted(changed.items()):
+            file_survivors = []
             file_blocked, survivors, cands = _gate_file(
-                repo, rel, lines, wvs, on_demand=bool(args.file), staged=staged
+                repo, rel, lines, wvs, on_demand=bool(args.file), staged=staged,
+                survivors=file_survivors,
             )
             blocked |= file_blocked
             all_survivors.extend(survivors)
             all_cands.extend(cands)
     except GateError as exc:
         _emit(f"mutation-gate refused: {exc}")
+        args.is_refusal_repeatable = (
+            isinstance(exc, runner.EnvironmentUnavailable) and not blocked and not file_survivors
+        )
         return 2
 
     if blocked:

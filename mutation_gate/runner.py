@@ -37,6 +37,8 @@ PYTEST_ABORT_EXIT_CODES = frozenset({3, 4, 5})
 SIGKILL_EXIT_CODES = frozenset({128 + signal.SIGKILL, -signal.SIGKILL})
 ERROR_LINE_PATTERN = rb"^(?:E\s+|(?:FAILED|ERROR) \S+ - )?[\w.]+: "
 DOCKER_LINE_PATTERN = rb"^(?:[\w.]+: )?"
+UNREACHABLE_DOCKER_CAUSE = "no reachable docker daemon"
+DOCKER_COMMAND_RE = re.compile(r"\bdocker\s")
 ENVIRONMENT_FAILURE_CAUSES = {
     ERROR_LINE_PATTERN + rb"CUDA out of memory": "a GPU out-of-memory error",
     DOCKER_LINE_PATTERN + rb"Cannot connect to the Docker daemon": "no reachable docker daemon",
@@ -230,17 +232,56 @@ def _refuse_ssh_failure(returncode: int) -> None:
         )
 
 
-def _refuse_environment_failure(returncode: int, found: list[str]) -> None:
+class EnvironmentUnavailable(GateError):
+    """A docker command reported the daemon unreachable and the gate's own probe agreed."""
+
+
+def _environment_causes(out: bytes) -> list[str]:
+    reported = CAPTURED_OUTPUT_RE.sub(b"", ANSI_COLOR_RE.sub(b"", out))
+    return [
+        label for marker, label in ENVIRONMENT_FAILURE_CAUSES.items()
+        if (hit := re.search(marker, reported, re.MULTILINE))
+        and not TEST_FAILURE_LINE_RE.search(reported[:hit.start()])
+    ]
+
+
+def _is_docker_daemon_unreachable() -> bool:
+    """Asked by the gate, since a test can print the daemon's error. A remote daemon
+    is never asked, so its outage keeps blocking."""
+    if os.environ.get(REMOTE_ENV):
+        return False
+    try:
+        probe = subprocess.run(
+            ["docker", "version"], env=_test_env(), capture_output=True,
+            timeout=TERM_GRACE_SECONDS, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return probe.returncode != 0
+
+
+def _is_docker_outage(command: str, found: list[str]) -> bool:
+    return bool(
+        UNREACHABLE_DOCKER_CAUSE in found
+        and DOCKER_COMMAND_RE.search(command)
+        and _is_docker_daemon_unreachable()
+    )
+
+
+def _refuse_environment_failure(command: str, returncode: int, found: list[str]) -> None:
     """Bare `MemoryError` is no marker: a mutant can raise it in plain code, a real kill.
     A marker counts only where ERROR_LINE_PATTERN puts it on an error line: pytest
     echoes test source and frame arguments, and a marker there is test code (#465)."""
+    refusal = GateError
     if returncode in SIGKILL_EXIT_CODES:
         cause = f"was killed by SIGKILL (exit {returncode}), as the out-of-memory killer does"
     elif returncode != 0 and found:
         cause = f"reported {found[0]} and exited {returncode}"
+        if _is_docker_outage(command, found):
+            refusal = EnvironmentUnavailable
     else:
         return
-    raise GateError(
+    raise refusal(
         f"test command {cause}: the environment failed, not a test the mutant broke, "
         "so the run proves nothing about the mutant. Fix the environment and re-run."
     )
@@ -290,14 +331,7 @@ def run_capped(repo: Repo, command: str, timeout: float | None = None) -> str:
         return TIMED_OUT
     _refuse_ssh_failure(proc.returncode)
     out = out or b""
-    uncolored = ANSI_COLOR_RE.sub(b"", out)
-    reported = CAPTURED_OUTPUT_RE.sub(b"", uncolored)
-    found = [
-        label for marker, label in ENVIRONMENT_FAILURE_CAUSES.items()
-        if (hit := re.search(marker, reported, re.MULTILINE))
-        and not TEST_FAILURE_LINE_RE.search(reported[:hit.start()])
-    ]
-    _refuse_environment_failure(proc.returncode, found)
+    _refuse_environment_failure(command, proc.returncode, _environment_causes(out))
     if proc.returncode in PYTEST_ABORT_EXIT_CODES:
         return ABORTED
     if proc.returncode != 0:
@@ -370,6 +404,9 @@ def _baseline_outcome(repo: Repo, command: str, timeout: float | None) -> str:
     out = out or b""
     _refuse_ssh_failure(proc.returncode)
     if proc.returncode != 0:
+        found = _environment_causes(out)
+        if _is_docker_outage(command, found):
+            _refuse_environment_failure(command, proc.returncode, found)
         if _looks_like_collection_failure(proc.returncode, out):
             return BASELINE_COLLECTION_FAILED
         return FAILED
