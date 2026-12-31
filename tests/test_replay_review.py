@@ -170,6 +170,37 @@ def test_the_reviewer_sees_the_ticket_and_the_change_but_no_file_that_only_some_
     assert (clone / ".mutation-gate.toml").read_text() == "exclude_paths = ['made/']\n"
 
 
+def test_a_true_defect_reported_against_the_merged_fix_itself_is_not_confirmed(review):
+    run = review(_write_review([_finding("test_hello.py")], test_hello=PRINTS_HELLO), DONE, files={"greet.py": "print('hello')\n"})
+    assert "  serious defects: 0 confirmed, 1 unconfirmed\n" in run.stdout
+    assert "(test_hello.py: on the diff test_greets passed: )\n" in run.stdout
+
+
+@pytest.mark.parametrize("name", ["current", "current-without-adversary", "lean", "plain"])
+def test_neither_the_arm_nor_a_commit_message_reaches_the_reviewers_container(finished_run, run_ticket, name):
+    reviewed = finished_run({"greet.py": "print('hello')\n"}).rename(finished_run.toy.root / f"toy-1-{name}-1")
+    (reviewed / "result.txt").write_text(f"toy-1 {name}: solved (1 passed)\n")
+    patch = reviewed / "agent.patch"
+    patch.write_text(f"From: agent\nSubject: [PATCH] Written by the {name} arm\n---\n{patch.read_text()}")
+    run = run_ticket(_write_review([]), DONE, arm="review", reviewed=str(reviewed), HOME=str(finished_run.toy.root))
+    assert NONE_FOUND in run.stdout, run.stdout + run.stderr
+    given = [call for call in run_ticket.docker_calls() if "-agent" in call]
+    assert given
+    assert f"-{name}-" not in "".join(given)
+    assert not [text for text in (json.dumps(run.seen), json.dumps(run_ticket.claude_calls())) if f"{name} arm" in text or f"-{name}-" in text]
+
+
+def test_the_folder_a_real_run_leaves_can_be_reviewed_and_the_whole_row_is_saved(toy, finished_run, run_ticket):
+    row = run_ticket(FIX, DONE, HOME=str(toy.root)).stdout
+    finished = next(run_ticket.cache.glob("runs/toy-1-plain-*"))
+    (toy.root / "claude.jsonl").unlink()
+    run = run_ticket(_write_review([]), DONE, arm="review", reviewed=str(finished), HOME=str(toy.root))
+    saved = next(run_ticket.cache.glob("runs/toy-1-review-*/result.txt")).read_text()
+    assert saved.startswith((finished / "result.txt").read_text())
+    assert "toy-1 plain: solved" in row and saved in run.stdout
+    assert "  changed lines: code 2, tests 0, docs 0\n  mutants: no mutants\n" + NONE_FOUND in saved
+
+
 def test_the_reviewer_runs_on_its_own_model_without_rules_and_is_counted_as_the_reviewer(review):
     run = review(_write_review([]), DONE, files={"greet.py": "print('hello')\n"})
     assert run.stdout.count("toy-1 toy-1-lean-1:\n") == 1
