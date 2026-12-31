@@ -236,10 +236,10 @@ def docker_path(consumer, monkeypatch):
 def test_broken_config_loops_the_stop_hook_on_an_unchanged_repo(consumer, config):
     consumer.write(".mutation-gate.toml", config)
 
-    first, second = consumer.stop(), consumer.stop(stop_hook_active=True)
+    first, second, third = [consumer.stop() for _ in range(3)]
 
-    assert [first.returncode, second.returncode] == [BLOCKED_STOP, PASSED_STOP]
-    assert ".mutation-gate.toml" in first.stderr
+    assert [first.returncode, second.returncode, third.returncode] == [BLOCKED_STOP, PASSED_STOP, PASSED_STOP]
+    assert ".mutation-gate.toml" in second.stderr
     assert "not blocking this stop" in second.stderr
 
 
@@ -247,9 +247,9 @@ def test_stopped_docker_daemon_loops_the_stop_hook_on_an_unchanged_repo(consumer
     _change_tested_source(consumer)
     _install_docker(consumer, NO_DAEMON)
 
-    first, second = consumer.stop(), consumer.stop(stop_hook_active=True)
+    first, second, third = [consumer.stop() for _ in range(3)]
 
-    assert [first.returncode, second.returncode] == [BLOCKED_STOP, PASSED_STOP]
+    assert [first.returncode, second.returncode, third.returncode] == [BLOCKED_STOP, PASSED_STOP, PASSED_STOP]
     assert "no reachable docker daemon" in second.stderr
     assert "not blocking this stop" in second.stderr
 
@@ -303,7 +303,10 @@ def test_failing_tests_pass_the_stop_hook_as_a_docker_outage(consumer, gate, doc
     _change_tested_source(consumer)
     _install_docker(consumer, build, is_daemon_up)
 
-    assert _codes(gate) == [2, 2]
+    first, report = gate()
+
+    assert "baseline suite failed" in report or "reported no reachable docker daemon" in report
+    assert [first, gate()[0]] == [2, 2]
 
 
 def test_docker_outage_at_the_first_mutant_keeps_blocking(consumer, gate, docker_path):
@@ -367,3 +370,55 @@ def test_docker_error_at_the_baseline_is_mistaken_for_the_other_cause(
 
 def test_refusal_outside_a_work_tree_stops_blocking(gate):
     assert _codes(gate, directory=".git") == [2, 2]
+
+
+@pytest.mark.parametrize(("build", "settings", "cause"), [
+    ("echo 'CUDA out of memory: x'; echo 'torch.OutOfMemoryError: CUDA out of memory'; exit 1", "",
+     "out-of-memory error"),
+    ("exit 137", "", "SIGKILL"),
+    ("exit 2", "", "failed to collect"),
+    ("exec sleep 5", "baseline_timeout = 0.5\n", "baseline suite timed out"),
+    ("exit 0", 'pass_pattern = "all passed"\n', "no pass_pattern"),
+    (f"{ORIGINAL_SOURCE_PASSES}\nexit 4", "", "no test failed"),
+], ids=["gpu", "sigkill", "collection", "timeout", "no-pass-marker", "aborted-mutant"])
+def test_refusal_an_edit_can_cause_stops_blocking(consumer, gate, docker_path, build, settings, cause):
+    _change_tested_source(consumer, DOCKER_CONFIG + settings)
+    _install_docker(consumer, build, is_daemon_up=True)
+
+    gate()
+    second, report = gate()
+
+    assert cause in report
+    assert [second, gate()[0]] == [2, 2]
+
+
+def test_failure_on_the_restored_source_stops_blocking(consumer, gate, docker_path):
+    _change_tested_source(consumer)
+    runs = consumer.home / "runs"
+    _install_docker(consumer, f"grep -q 'x > 0' sample.py || exit 1\n"
+                              f"echo . >> {runs}; [ $(wc -l < {runs}) -lt 3 ] && exit 0\n"
+                              f"rm {runs}; exit 1", is_daemon_up=True)
+
+    gate()
+    second, report = gate()
+
+    assert "on the restored source" in report
+    assert second == 2
+
+
+def test_new_change_after_a_docker_outage_slips_through_unblocked(consumer, gate, docker_path):
+    _change_tested_source(consumer)
+    _install_docker(consumer, NO_DAEMON)
+    gate()
+    consumer.write("sample.py", "def is_positive(x):\n    return x > 1\n")
+
+    assert _codes(gate) == [2, 0]
+
+
+def test_red_baseline_passes_the_stop_hook_on_a_later_stop(consumer):
+    _change_tested_source(consumer, DOCKER_CONFIG.replace("docker build .", "false"))
+
+    stops = [consumer.stop() for _ in range(3)]
+
+    assert [stop.returncode for stop in stops] == [2, 2, 2]
+    assert "baseline suite failed" in stops[-1].stderr
