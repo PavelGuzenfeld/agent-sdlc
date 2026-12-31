@@ -145,7 +145,7 @@ Wire the gate into a consuming repo's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/PavelGuzenfeld/agent-sdlc
-    rev: v0.8.5
+    rev: v0.8.6
     hooks:
       - id: rules-check
       - id: mutation-gate
