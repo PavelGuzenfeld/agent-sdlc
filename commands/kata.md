@@ -26,12 +26,15 @@ it runs waits for the next `/kata`.
 
 Read each ticket's `model:<name>` label before dispatch. Triage adding it is
 the approval, so kata never adds a `model:*` label at dispatch. Before it
-adds any `model:*` label and before any dispatch it runs
-`sh "${CLAUDE_PLUGIN_ROOT}/bin/sdlc-bootstrap"`, which creates any missing
-`model:*`, follow-up and category labels in the repo and writes any missing
-issue-form and PR-template files into the working tree; that is repo config,
+adds any `model:*` label and before any dispatch it creates the first ticket's
+or batch's worktree, as Dispatch describes, and runs
+`sh "${CLAUDE_PLUGIN_ROOT}/bin/sdlc-bootstrap"` inside it, which creates any
+missing `model:*`, follow-up and category labels in the repo and writes any
+missing issue-form and PR-template files into that worktree; that is repo config,
 not approval, a refused creation never stops dispatch, and kata tells the user
-which template files were written but never commits them.
+which template files were written but never commits them: the agent's brief
+names them as files to leave out of every commit, and the user is told that
+running `sdlc-bootstrap` on a branch of their own writes them again, to commit.
 `/kata <N>` on a ticket with no model label asks which model; that answer is
 the triage, so kata adds its `model:<name>` label, then dispatches. `/kata
 <N>` on an unassigned ticket asks whether to take it; that answer is the
@@ -63,11 +66,13 @@ needs. The agent:
 
 1. Writes each ticket's slice test first and confirms it fails.
 2. Implements each ticket to green.
-3. Runs the gate once for the whole branch. Its adversary runs on the shared
-   `model:<name>` label. Findings get addressed each round; after 2 rounds
-   still carrying findings, the agent reports back instead of running a third
-   gated commit. A waiver is fine only when it is an equivalence waiver proved
-   by rebuild-and-diff — any other waiver stops the agent the same way.
+3. Runs the gate once for the whole branch. Every gate or verify run goes in
+   the background, and the agent ends its turn until it reports. The gate's
+   adversary runs on the shared `model:<name>` label. Findings get addressed
+   each round; after 2 rounds still carrying findings, the agent reports back
+   instead of running a third gated commit. A waiver is fine only when it is an
+   equivalence waiver proved by rebuild-and-diff — any other waiver stops the
+   agent the same way.
 4. Pushes, then opens one PR with `--assignee @me`, a `Closes #N` line per
    ticket still in it, a relations line copied from the ticket body per
    `rules/tickets.md`, which does not count against the three sentences (the
@@ -87,6 +92,9 @@ needs. The agent:
    only what it saw fail or deferred out loud this session, never a
    same-class-elsewhere guess or anything it would itself call speculative.
    "None" is the normal answer.
+
+A step where a person enters a secret, whether kata or the agent hits it, goes
+to `/wizard`.
 
 A defect the agent finds mid-lane goes into the current PR only when it meets
 size:tiny and sits in a file the PR already touches, on its own line in the PR
@@ -118,14 +126,17 @@ Anything else is feedback: respawn the same agent on the same branch with the
 comments — never open a second PR for the same ticket or batch.
 
 Where this loop is allowed to merge, an `LGTM` squash-merges, then unlocks and
-removes the worktree, then deletes the branch with `git branch -D`, which the
-guardrail allows once the branch's tip is that merged PR's head or an ancestor of it. The merge
-closes every ticket still in it through its own `Closes #N` line.
+removes the worktree, then, in a separate call after the merge, deletes the
+branch with `git branch -D`, which the guardrail allows once the branch's tip is
+that merged PR's head or an ancestor of it. It checks a command before any of it
+runs, so one that also merges finds no merged PR. The merge closes every ticket
+still in it through its own `Closes #N` line.
 
 Before `git worktree remove`, hand the tree back to the user. When
 `find <worktree> -user root` lists anything, a container left root-owned files:
 run `docker run --rm -v <worktree>:/w alpine:3.20 chown -R $(id -u):$(id -g) /w`,
-so removal needs no sudo. A clean worktree costs no docker call.
+so removal needs no sudo. A clean worktree costs no docker call. Also delete the
+template files `sdlc-bootstrap` wrote there: untracked, they block the removal.
 
 Run `/done`'s tail without its handoff step or its agent-checkpoint step —
 its step 5 files the agent's candidates — and move to the next ticket or

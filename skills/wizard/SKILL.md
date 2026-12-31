@@ -60,6 +60,7 @@ Hold the bar the template sets:
 
 - `open_url` before asking for the value that page shows.
 - `ask_secret` for anything secret, `ask` otherwise.
+- Before saving a secret, `expect` its prefix and its length, never `probe`, which prints the value it was given.
 - `write_env` every persisted value; `set_secret` only what CI actually reads.
 - `confirm` before every irreversible action.
 - `probe VAR cmd...` for a status check whose failure is information, `expect "<precondition>" cmd...` for one the next stage needs. Never a bare command under `set -e`.
