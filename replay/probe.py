@@ -24,6 +24,7 @@ CONNECT_SECONDS = 5
 PROXY_START_TRIES = 20
 MOUNTS_DOCKER_ADDS = {"/etc/resolv.conf", "/etc/hostname", "/etc/hosts", "/usr/sbin/docker-init"}
 CLAUDE_BINARY = "/usr/local/bin/claude"
+ARMS_WITHOUT_PACK = ("plain", "review")
 HIDDEN_PATHS = ("AGENTS.md", "CLAUDE.md", ".claude/rules", "rules")
 VOLUMES = {"/tmp/work", "/run/pack"}
 KERNEL_FOLDERS = {"/proc", "/sys", "/dev"}
@@ -152,7 +153,7 @@ def main(arm: str, base: str, pack_code: str, hidden_blobs: list[str]) -> int:
         ("the config folder does not exist yet", not config.exists(), str(config)),
         ("no instruction file lies above the clone", not above, f"found {above}"),
         ("nothing of the host is mounted but the CLI", not mounts, f"other mounts {sorted(mounts)}"),
-        *(list_pack_claims() if arm != "plain" else []),
+        *(list_pack_claims() if arm not in ARMS_WITHOUT_PACK else []),
     ]
     for claim, holds, evidence in claims:
         print(f"{'ok' if holds else 'FAILED'}: {claim} ({evidence})")

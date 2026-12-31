@@ -49,12 +49,13 @@ def load_ticket(ticket_id: str) -> tuple[dict, dict]:
     return ticket, listing["repos"][ticket["repo"]]
 
 
-def render_plan(ticket_id: str) -> str:
+def render_plan(ticket_id: str, arm: str) -> str:
     ticket, repo = load_ticket(ticket_id)
     pins = load_toml("pins.toml")
     pack = pins["pack"]
+    model = pins["reviewer"] if arm == "review" else ticket["model"]
     return " ".join([
-        ticket["repo"], repo["url"], repo["image"], ticket["start"], pins["models"][ticket["model"]],
+        ticket["repo"], repo["url"], repo["image"], ticket["start"], pins["models"][model],
         pins["effort"], pins["claude_code"]["version"], pins["claude_code"]["sha256"],
         pack["repo"], load_toml("tickets.toml")["repos"][pack["repo"]]["url"], pack["commit"],
     ])
@@ -357,7 +358,9 @@ def score_run(ticket_id: str, arm: str, mirror: Path, run: Path, image_id: str, 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="arm")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("plan").add_argument("id")
+    plan = commands.add_parser("plan")
+    plan.add_argument("id")
+    plan.add_argument("arm")
     prompt = commands.add_parser("prompt")
     prompt.add_argument("id")
     prompt.add_argument("arm")
@@ -392,7 +395,7 @@ def main(argv: list[str]) -> int:
     withhold.add_argument("credential_file", type=Path)
     args = parser.parse_args(argv)
     if args.command == "plan":
-        print(render_plan(args.id))
+        print(render_plan(args.id, args.arm))
     elif args.command == "prompt":
         print(render_prompt(args.id, args.arm))
     elif args.command == "cut":

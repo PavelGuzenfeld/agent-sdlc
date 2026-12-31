@@ -7,13 +7,19 @@ api_url=${REPLAY_API_URL:-https://api.anthropic.com}
 harness_image=agent-sdlc-replay:1
 fixed_reply="use your best judgment and finish"
 
-[ $# -eq 3 ] || { echo "usage: sh run.sh <ticket> <arm> <token cap>" >&2; exit 2; }
-id=$1 arm=$2 token_cap=$3
+wanted=3
+[ "${2:-}" != review ] || wanted=4
+[ $# -eq "$wanted" ] || { echo "usage: sh run.sh <ticket> <arm> <token cap> | <ticket> review <token cap> <run folder>" >&2; exit 2; }
+id=$1 arm=$2 token_cap=$3 reviewed=${4:-}
 adversary=off has_pack=yes
 case "$arm" in
     current) adversary=on ;;
     current-without-adversary | lean) ;;
     plain) has_pack=no ;;
+    review)
+        has_pack=no
+        [ -f "$reviewed/agent.patch" ] || { echo "run: no agent.patch in $reviewed" >&2; exit 2; }
+        ;;
     all)
         for each in current lean plain; do
             sh "$0" "$id" "$each" "$token_cap"
@@ -51,14 +57,19 @@ mkdir -p "$run/proxy" "$run/pack/tree"
 
 docker build -q --provenance=false -t "$harness_image" - < "$here/Dockerfile" > /dev/null
 
-run_arm() {
-    image=$1
-    shift
+run_script() {
+    script_image=$1 script=$2
+    shift 2
     docker run --rm --user "$(id -u):$(id -g)" --network none -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
-        -v "$here":"$here":ro -v "$cache":"$cache":ro -v "$run":"$run" "$image" python3 "$here/arm.py" "$@"
+        -v "$here":"$here":ro -v "$cache":"$cache":ro -v "$run":"$run" "$script_image" python3 "$here/$script" "$@"
+}
+run_arm() {
+    script_image=$1
+    shift
+    run_script "$script_image" arm.py "$@"
 }
 
-run_arm "$harness_image" plan "$id" > "$run/plan"
+run_arm "$harness_image" plan "$id" "$arm" > "$run/plan"
 read -r repo url image start model effort version checksum pack_repo pack_url pack_commit < "$run/plan"
 agent_image=$image
 if [ "$image" != "$harness_image" ]; then
@@ -80,7 +91,15 @@ chmod 755 "$claude"
 
 run_arm "$harness_image" cut "$id" "$arm" "$cache/$repo.git" "$run/clone" "$run/pack/tree" > "$run/cut"
 read -r base hidden_blobs < "$run/cut"
-run_arm "$harness_image" prompt "$id" "$arm" > "$run/prompt"
+if [ "$arm" = review ]; then
+    cp "$reviewed/agent.patch" "$run/agent.patch"
+    if [ -f "$reviewed/result.txt" ]; then cat "$reviewed/result.txt"; else echo "$id ${reviewed##*/}:"; fi > "$run/result.txt"
+    run_script "$agent_image" quality.py measure "$id" "$cache/$repo.git" "$run" >> "$run/result.txt" 2> "$run/measure.err" || { cat "$run/measure.err" >&2; exit 1; }
+    run_script "$harness_image" quality.py blind "$run"
+    run_script "$harness_image" quality.py prompt "$id" "$run" > "$run/prompt"
+else
+    run_arm "$harness_image" prompt "$id" "$arm" > "$run/prompt"
+fi
 [ "$has_pack" = no ] || run_arm "$harness_image" equip "$id" "$arm" "$cache/$repo.git" "$run"
 
 withhold_login() {
@@ -175,6 +194,18 @@ ask_agent() {
 read_head() {
     docker exec -w "$work" "$name-agent" git rev-parse HEAD
 }
+
+if [ "$arm" = review ]; then
+    [ ! -s "$run/diff" ] || ask_agent 1 reviewer --session-id "$session" < "$run/prompt"
+    docker cp -q "$name-agent:/tmp/home/review" "$run/review" || echo "run: the reviewer left no result" >&2
+    docker stop -t 600 "$name-proxy" > /dev/null
+    withhold_login
+    status=0
+    run_script "$agent_image" quality.py rate "$id" "$cache/$repo.git" "$run" "$image_id" >> "$run/result.txt" || status=$?
+    cat "$run/result.txt"
+    echo "  logs: $run"
+    exit "$status"
+fi
 
 ask_agent 1 agent --session-id "$session" < "$run/prompt"
 head=$(read_head)

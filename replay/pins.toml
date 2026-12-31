@@ -1,4 +1,5 @@
 effort = "medium"
+reviewer = "opus"
 
 [claude_code]
 version = "2.1.358"

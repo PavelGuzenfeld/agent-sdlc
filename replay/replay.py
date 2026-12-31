@@ -38,21 +38,31 @@ def read_results(report: Path) -> dict[str, TestResult]:
     return results
 
 
-def run_tests(ticket: dict, test_command: list[str], commit: str, mirror: Path,
-              patch: Path | None = None) -> dict[str, TestResult]:
+def check_out(mirror: Path, commit: str, checkout: Path) -> None:
+    subprocess.run(["git", "clone", "-q", "--no-checkout", str(mirror), str(checkout)], check=True)
+    subprocess.run(["git", "checkout", "-q", commit], cwd=checkout, check=True)
+
+
+def apply_patch(checkout: Path, patch: Path, commit: str) -> None:
+    if not patch.stat().st_size:
+        return
+    applied = subprocess.run(["git", "apply", str(patch)], cwd=checkout, capture_output=True, text=True)
+    if applied.returncode:
+        raise RuntimeError(f"the agent's diff does not apply to the full repo at {commit}: {' '.join(applied.stderr.split())}")
+
+
+def run_tests(ticket: dict, test_command: list[str], commit: str, mirror: Path, patch: Path | None = None,
+              test_files: list[Path] | None = None, timeout: int | None = None) -> dict[str, TestResult]:
     with tempfile.TemporaryDirectory() as scratch:
         checkout, report = Path(scratch, "checkout"), Path(scratch, "report.xml")
-        subprocess.run(["git", "clone", "-q", "--no-checkout", str(mirror), str(checkout)], check=True)
-        subprocess.run(["git", "checkout", "-q", commit], cwd=checkout, check=True)
-        if patch and patch.stat().st_size:
-            applied = subprocess.run(["git", "apply", str(patch)], cwd=checkout, capture_output=True, text=True)
-            if applied.returncode:
-                raise RuntimeError(f"the agent's diff does not apply to the full repo at {commit}: {' '.join(applied.stderr.split())}")
+        check_out(mirror, commit, checkout)
+        if patch:
+            apply_patch(checkout, patch, commit)
         tests = checkout / "hidden_tests"
         tests.mkdir()
-        for name in ticket["hidden_tests"]:
-            shutil.copy(HERE / "hidden_tests" / ticket["repo"] / name, tests)
-        run = subprocess.run([*test_command, f"--junitxml={report}"], cwd=checkout, capture_output=True, text=True)
+        for path in test_files or [HERE / "hidden_tests" / ticket["repo"] / name for name in ticket["hidden_tests"]]:
+            shutil.copy(path, tests)
+        run = subprocess.run([*test_command, f"--junitxml={report}"], cwd=checkout, capture_output=True, text=True, timeout=timeout)
         if not report.exists():
             raise RuntimeError(f"pytest wrote no report on {commit}: {run.stdout}{run.stderr}")
         return read_results(report)

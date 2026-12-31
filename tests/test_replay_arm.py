@@ -114,12 +114,12 @@ def run_ticket(toy):
     credential_file.chmod(0o600)
     apis = []
 
-    def run(*turns, token_cap="100000", ticket="toy-1", arm="plain", by_phrase=None, **env):
+    def run(*turns, token_cap="100000", ticket="toy-1", arm="plain", by_phrase=None, reviewed=None, **env):
         api = FakeApi(("127.0.0.1", 0), by_phrase or turns)
         apis.append(api)
         threading.Thread(target=api.serve_forever, args=(0.01,), daemon=True).start()
         done = subprocess.run(
-            ["sh", str(here / "run.sh"), ticket, arm, token_cap], capture_output=True, text=True,
+            ["sh", str(here / "run.sh"), ticket, arm, token_cap, *([reviewed] if reviewed else [])], capture_output=True, text=True,
             env={**os.environ, "PATH": f"{shims}:{os.environ['PATH']}", "REPLAY_CACHE": str(cache),
                  "REPLAY_CREDENTIAL_FILE": str(credential_file), "REPLAY_API_URL": f"http://127.0.0.1:{api.server_port}",
                  "SHIM_STATE": str(tmp_path), "SHIM_PORT": str(_free_port()), **env},
@@ -625,13 +625,13 @@ def test_the_fixed_reply_is_wanted_after_a_question_or_without_a_commit_unless_c
 
 
 def test_the_plan_names_the_repo_the_model_of_the_tickets_label_and_the_pins(scored, capsys):
-    assert arm.main(["plan", "toy-1"]) == 0
+    assert arm.main(["plan", "toy-1", "plain"]) == 0
     pins = arm.load_toml("pins.toml")["claude_code"]
     toy = scored.toy
     assert capsys.readouterr().out == f"toy {toy.upstream} toy-image {toy.start} claude-sonnet-5-6 medium 2.1.358 {pins['sha256']} agent-sdlc {toy.pack} {_git(toy.pack, 'rev-parse', 'HEAD')}\n"
     listing = toy.here / "tickets.toml"
     listing.write_text(listing.read_text().replace('model = "sonnet"', 'model = "opus"'))
-    assert arm.main(["plan", "toy-1"]) == 0
+    assert arm.main(["plan", "toy-1", "plain"]) == 0
     assert " claude-opus-5-6 medium " in capsys.readouterr().out
 
 
@@ -642,7 +642,7 @@ def test_the_prompt_is_the_ticket_text_and_a_commit_instruction(scored, capsys):
 
 def test_an_unlisted_ticket_ends_the_command(scored):
     with pytest.raises(SystemExit, match="no such ticket: toy-9"):
-        arm.main(["plan", "toy-9"])
+        arm.main(["plan", "toy-9", "plain"])
 
 
 def test_a_cut_clone_forgets_the_repo_it_came_from_and_its_other_commits(scored, capsys):
