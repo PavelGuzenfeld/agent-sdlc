@@ -3,7 +3,7 @@ and gate without its code, Current alone gets rules, adversary and /verify-gener
 
 import json
 import re
-import subprocess
+import tomllib
 
 import pytest
 
@@ -135,6 +135,28 @@ def test_a_repo_that_never_had_the_pack_gets_its_gate_config_and_only_current_it
     assert f"; rules: {rules};" in run.stdout
 
 
+@pytest.mark.parametrize("arm", ["current", "lean"])
+def test_the_probe_looks_for_every_file_of_the_packs_hooks_gate_and_fixes(run_ticket, toy, arm):
+    _run_current(run_ticket, FIX, DONE, arm=arm)
+    _, probe = "\n".join(run_ticket.docker_calls()).split(f"python3 - {arm} ")
+    code = _git(toy.pack, "ls-files", "-s", "bin", "hooks", "skills/sol-budget").splitlines()
+    assert len(code) == 4
+    assert all(f"{line.split()[1]}:" in probe for line in code)
+
+
+@pytest.mark.parametrize("arm", ["current", "lean"])
+def test_the_fixed_reply_is_sent_once_in_an_arm_that_has_the_pack_too(run_ticket, arm):
+    run = _run_current(run_ticket, LOOK, DONE, DONE, arm=arm)
+    assert json.dumps(run.seen[-1]["body"]["messages"]).count("use your best judgment and finish") == 1
+    assert "  fixed reply: sent\n" in run.stdout
+
+
+def test_the_adversarys_calls_count_towards_the_token_cap(run_ticket):
+    run = _run_current(run_ticket, FIX, DONE, token_cap="2720")
+    assert f"agent 1 ({ONE_CALL_TOKENS} tokens), adversary 1 ({ONE_CALL_TOKENS} tokens)" in run.stdout
+    assert re.search("^toy-1 current: not solved", run.stdout, re.MULTILINE)
+
+
 def test_one_command_prints_a_row_for_every_arm(run_ticket):
     run = _run_current(run_ticket, FIX, DONE, arm="all")
     assert run.returncode == 0, run.stdout + run.stderr
@@ -168,6 +190,12 @@ def test_the_agent_gets_the_verify_skill_in_current_only_and_no_other_file_of_th
     assert "guard" not in (plugin / "hooks" / "hooks.json").read_text()
 
 
-@pytest.mark.parametrize("name, limit", [("agent-sdlc", 15), ("edge-ai-performance-aware-course", 15)])
-def test_a_recipe_stays_short(toy, name, limit):
-    assert len((toy.here / "prompts" / f"recipe-{name}.txt").read_text().splitlines()) <= limit
+@pytest.mark.parametrize("name", ["agent-sdlc", "edge-ai-performance-aware-course"])
+def test_a_recipe_has_at_most_fifteen_lines(toy, name):
+    assert 1 <= len((toy.here / "prompts" / f"recipe-{name}.txt").read_text().splitlines()) <= 15
+
+
+def test_the_course_config_runs_its_tests_without_docker(toy):
+    config = tomllib.loads((toy.here / "gate_configs" / "edge-ai-performance-aware-course.toml").read_text())
+    commands = [config["test_command"], config["coverage_command"], config["languages"]["cpp"]["test_command"]]
+    assert all(command.startswith("python3 -m pytest ") and "{tests}" in command for command in commands)

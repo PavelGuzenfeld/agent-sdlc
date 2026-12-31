@@ -206,6 +206,15 @@ def test_one_breach_fails_the_probe_and_is_named(container, claim, breach):
     assert [line.partition(" (")[0] for line in lines if line.startswith("FAILED")] == [f"FAILED: {claim}"]
 
 
+@pytest.mark.parametrize("arm", ["current", "current-without-adversary", "plain"])
+def test_pack_code_left_in_any_arms_container_fails_the_probe(container, arm):
+    _leave_renamed_pack_code(container)
+    status, lines = container(arm=arm)
+    assert status == 1
+    assert [line for line in lines if not line.startswith("ok: ")] == [
+        f"FAILED: the pack's hook and gate code cannot be read (2 files looked for, found ['{container.root / 'notes' / 'copy.txt'}'])"]
+
+
 def test_the_plain_arm_has_no_pack_to_call(container):
     (container.commands / "mutation-gate").unlink()
     (container.plugin / "relay.py").unlink()
