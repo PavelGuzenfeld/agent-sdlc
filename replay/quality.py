@@ -30,6 +30,7 @@ TEST_FILE_NAMES = ("test_*.py", "*_test.py")
 SHORTEST_MUTANT_SECONDS = 30.0
 MUTANT_SECONDS_PER_BASELINE = 6.0
 PROOF_SECONDS = 600
+KILLED_MEMORY = "KILLED-MEMORY"
 SHOWN_DIGEST_LENGTH = 12
 
 
@@ -77,6 +78,16 @@ def render_line_counts(engine: Engine, repo: object) -> str:
     return f"changed lines: {', '.join(f'{group} {count}' for group, count in counts.items())}"
 
 
+def classify_mutant(engine: Engine, repo: object, mutant: object, tests: list[str], command: str, timeout: float) -> str:
+    """The gate refuses a SIGKILL as a broken environment. Here the tests already passed unmutated, so the mutant did it."""
+    try:
+        return engine.runner.classify(repo, mutant, tests, command, timeout).verdict
+    except engine.repo.GateError as error:
+        if "test command was killed by SIGKILL" not in str(error):
+            raise
+        return KILLED_MEMORY
+
+
 def render_mutants(engine: Engine, repo: object, command: str) -> list[str]:
     """The gate's own choice of tests goes by imports, which would count a test that drives the command as
     no test at all. So the test files a run changed always count, and then the ones the gate would choose."""
@@ -94,10 +105,11 @@ def render_mutants(engine: Engine, repo: object, command: str) -> list[str]:
         }
         for mutant in generated:
             for group, timeout in timeouts.items():
-                verdict = engine.runner.classify(repo, mutant, groups[group], command, timeout).verdict
+                verdict = classify_mutant(engine, repo, mutant, groups[group], command, timeout)
                 if verdict != engine.runner.SURVIVED:
                     kills[group] += 1
                     kills["timeout"] += verdict == engine.runner.KILLED_TIMEOUT
+                    kills["memory"] += verdict == KILLED_MEMORY
                     break
             else:
                 survivors.append(mutant)
@@ -106,8 +118,9 @@ def render_mutants(engine: Engine, repo: object, command: str) -> list[str]:
     if not total:
         return ["mutants: no mutants"]
     timed_out = f", {kills['timeout']} by a timeout" if kills["timeout"] else ""
+    out_of_memory = f", {kills['memory']} by the memory limit" if kills["memory"] else ""
     return [
-        f"mutants: {killed} of {total} killed ({killed / total:.0%}), {kills['own']} by the test files the run changed{timed_out}",
+        f"mutants: {killed} of {total} killed ({killed / total:.0%}), {kills['own']} by the test files the run changed{timed_out}{out_of_memory}",
         *(f"  survived: {mutant.file}:{mutant.line}: {' '.join(mutant.old.split())} => {' '.join(mutant.new.split())}" for mutant in survivors),
     ]
 

@@ -17,6 +17,7 @@ import arm  # noqa: E402
 import quality  # noqa: E402
 import replay as harness  # noqa: E402
 from mutation_gate import runner  # noqa: E402
+from mutation_gate.repo import GateError  # noqa: E402
 from test_replay_arm import (  # noqa: E402, F401
     DONE, FIX, SECRET, _answered, _assert_credential_left_no_trace, _commit, _git, _headers, run_ticket, toy,
 )
@@ -413,3 +414,44 @@ def test_a_rule_file_the_agent_made_does_not_stop_the_run_being_scored_or_review
     run = run_ticket(_write_review([]), DONE, arm="review", reviewed=str(finished), HOME=str(toy.root))
     assert "  changed lines: code 2, tests 0, docs 0\n  mutants: no mutants\n" + NONE_FOUND in run.stdout, run.stdout + run.stderr
     assert re.findall(r"^\+\+\+ b/(.*)", run.seen[0]["body"]["messages"][0]["content"], re.MULTILINE) == ["greet.py"]
+
+
+def test_every_container_of_a_run_and_its_review_is_held_to_8_gb_without_swap(toy, finished_run, run_ticket):
+    finished_run({})
+    run_ticket(FIX, DONE, arm="lean", HOME=str(toy.root))
+    finished = next(run_ticket.cache.glob("runs/toy-1-lean-*"))
+    (toy.root / "claude.jsonl").unlink()
+    run_ticket(_write_review([]), DONE, arm="review", reviewed=str(finished), HOME=str(toy.root))
+    starts = [call for call in run_ticket.docker_calls() if call.split()[0] in ("run", "create")]
+    steps = ("-agent ", "-pack ", "-proxy ", " plan ", " cut ", " equip ", " score ", " measure ", " blind ", " rate ", " withhold ")
+    assert [step for step in steps if not any(step in call for call in starts)] == []
+    assert [call for call in starts if " --memory=8g --memory-swap=8g " not in call] == []
+
+
+KILLS_ITSELF_ON_ANOTHER_LIMIT = (
+    "import os\nimport greet\n\n\ndef test_limit():\n    if greet.limit != 3:\n        os.kill(os.getpid(), 9)\n"
+)
+
+
+def test_a_mutant_whose_tests_are_killed_for_memory_counts_as_killed_and_is_counted_apart(measure):
+    out = measure({"greet.py": "limit = 3\nother = 5\n", "tests/test_greet.py": KILLS_ITSELF_ON_ANOTHER_LIMIT})
+    assert (
+        "  mutants: 1 of 2 killed (50%), 1 by the test files the run changed, 1 by the memory limit\n"
+        "    survived: greet.py:2: 5 => 6\n"
+    ) in out
+
+
+def test_tests_killed_for_memory_before_any_mutant_give_no_score(measure):
+    out = measure({"greet.py": "limit = 4\n", "tests/test_greet.py": KILLS_ITSELF_ON_ANOTHER_LIMIT})
+    assert "  mutants: not measured (" in out
+    assert "killed" not in out.partition("mutants:")[2].partition("(")[0]
+
+
+def test_a_mutant_run_refused_for_another_reason_than_a_kill_gives_no_score(measure, monkeypatch):
+    def refuse(*args):
+        raise GateError("mutant run ABORTED: SIGKILL is only named here")
+
+    monkeypatch.setattr(runner, "baseline_green", lambda *args: 1.0)
+    monkeypatch.setattr(runner, "classify", refuse)
+    out = measure({"greet.py": IS_LONG, "tests/test_greet.py": OWN_TEST})
+    assert "  mutants: not measured (mutant run ABORTED" in out
