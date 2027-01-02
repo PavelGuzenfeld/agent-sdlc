@@ -3,6 +3,7 @@ import, so pytest aborts in collection. That mutant is killed, not a refusal."""
 
 import shlex
 import sys
+from dataclasses import replace
 
 import pytest
 
@@ -39,6 +40,7 @@ def test_gate_counts_a_mutant_that_breaks_the_conftest_import_as_killed(tmp_path
 
     assert (blocked, [m.ident for m in survivors]) == (False, [])
     assert any('b"a" - b"b"' in line for line in emitted), emitted
+    assert not any("timed out" in line for line in emitted), emitted
 
 
 BROKEN_BY_MUTANT = Mutant(
@@ -69,6 +71,30 @@ def test_a_node_id_of_a_module_the_mutant_broke_is_killed(classify_node_id, opti
 
 def test_a_plugin_the_mutant_broke_is_killed(classify_node_id):
     result = classify_node_id({"test_mod.py": TEST}, "test_mod.py::test_lookup", "-p mod")
+
+    assert result.verdict == runner.KILLED
+
+
+def test_a_module_in_a_package_the_mutant_broke_is_killed(classify_node_id):
+    result = classify_node_id(
+        {"pkg/__init__.py": "", "pkg/mod.py": SOURCE, "test_mod.py": "from pkg.mod import lookup\n"},
+        "test_mod.py::test_lookup",
+        mutant=replace(BROKEN_BY_MUTANT, file="pkg/mod.py"),
+    )
+
+    assert result.verdict == runner.KILLED
+
+
+def test_a_failure_raised_below_the_mutated_module_is_killed(classify_node_id):
+    source = "from helper import check\ncheck(1 + 1)\n"
+    helper = "def check(total):\n    if total != 2:\n        raise TypeError(total)\n"
+    plus = source.index("+")
+
+    result = classify_node_id(
+        {TARGET: source, "helper.py": helper, "test_mod.py": "import mod\n"},
+        "test_mod.py::test_lookup",
+        mutant=replace(BROKEN_BY_MUTANT, line=2, start=plus, end=plus + 1),
+    )
 
     assert result.verdict == runner.KILLED
 
