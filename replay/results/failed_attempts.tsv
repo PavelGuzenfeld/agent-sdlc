@@ -1,0 +1,3 @@
+ticket	kind	arm	tokens	price_usd	reason
+agent-sdlc-486	run	current	3162123	4.380881	infrastructure failure: 5 requests failed on the network and 1 was cut short; the run spanned 2026-12-31 15:18 to 2027-01-02 15:44
+agent-sdlc-486	run	lean	243812	0.495785	host memory reap: a mutant run in the pack container passed 14 GB; containers stopped by hand, not scored

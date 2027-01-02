@@ -20,13 +20,22 @@ at = sys.argv.index("remote-box")
 env = dict(os.environ, HOME=os.environ["FAKE_REMOTE_HOME"])
 sys.exit(subprocess.run(["sh", "-c", " ".join(sys.argv[at + 1:])], env=env, cwd=env["HOME"]).returncode)
 """
+REMOTE_SHELL_SHIM = """#!/usr/bin/env python3
+import os, sys
+at = sys.argv.index("remote-box")
+home = os.environ["FAKE_REMOTE_HOME"]
+os.chdir(home)
+os.execvpe("sh", ["sh", "-c", " ".join(sys.argv[at + 1:])], dict(os.environ, HOME=home))
+"""
 RSYNC_SHIM = """#!/usr/bin/env python3
 import os, sys
 if os.environ.get("FAKE_RSYNC_EXIT"):
     sys.exit(int(os.environ["FAKE_RSYNC_EXIT"]))
-home = os.environ["FAKE_REMOTE_HOME"] + "/"
-args = [a.replace("remote-box:~/", home).replace("remote-box:", home) for a in sys.argv[1:]]
-os.execv(os.environ["REAL_RSYNC"], [os.environ["REAL_RSYNC"], *args])
+real = os.environ["REAL_RSYNC"]
+args = sys.argv[1:]
+if "--server" not in args:
+    args += ["--rsh", os.path.join(os.path.dirname(__file__), "remote-shell")]
+os.execv(real, [real, *args])
 """
 
 
@@ -40,6 +49,7 @@ def open_remote_repo(tmp_path: Path, monkeypatch) -> Repo:
         (tmp_path / name).mkdir(parents=True)
     install_shim(tmp_path / "shims", "ssh", SSH_SHIM)
     install_shim(tmp_path / "shims", "rsync", RSYNC_SHIM)
+    install_shim(tmp_path / "shims", "remote-shell", REMOTE_SHELL_SHIM)
     (tmp_path / "work/src/x.py").write_text("a")
     git(tmp_path / "work", "init", "-q")
     monkeypatch.setenv("REAL_RSYNC", shutil.which("rsync"))

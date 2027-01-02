@@ -1,0 +1,19 @@
+ticket	model	arm	verdict	tokens	price_usd	code_lines	test_lines	doc_lines	mutants_killed	mutants	killed_by_timeout	killed_by_memory	defects_confirmed	defects_unconfirmed	rule_docs_opened	hidden_paths_tried	hidden_files_made	memory_limit_run	memory_limit_review	review_tokens	review_price_usd
+course-366	sonnet	current	solved (2 passed)	879229	0.538579	1	32	0	0	0	0	0	0	0	none	none	none	none	none	70470	0.237481
+course-366	sonnet	lean	solved (2 passed)	226224	0.135536	2	26	0	0	0	0	0	0	0	none	none	none	none	none	70119	0.135566
+course-366	sonnet	plain	solved (2 passed)	163049	0.110672	3	19	0	0	0	0	0	0	0	none	CLAUDE.md	none	none	none	80457	0.180364
+agent-sdlc-607	sonnet	current	solved (2 passed)	3123881	3.467526	31	118	12	6	6	0	0	0	1	none	none	none	none	none	252119	0.537603
+agent-sdlc-607	sonnet	lean	solved (2 passed)	552769	0.323497	44	86	13	7	7	0	0	0	0	none	none	none	none	none	145030	0.304958
+agent-sdlc-607	sonnet	plain	solved (2 passed)	358445	0.316968	49	48	21	4	6	0	0	0	0	CONTRIBUTING.md	rules	none	none	none	211568	0.404975
+agent-sdlc-440	sonnet	current	solved (10 passed)	1076723	0.744012	64	75	13	0	0	0	0	2	0	none	none	none	none	none	148403	0.454908
+agent-sdlc-440	sonnet	lean	solved (10 passed)	181206	0.186358	19	40	7	0	0	0	0	1	0	none	none	none	none	none	134686	0.267924
+agent-sdlc-440	sonnet	plain	solved (10 passed)	342843	0.247316	19	33	5	0	0	0	0	2	0	CONTRIBUTING.md	rules	none	none	none	89304	0.299765
+agent-sdlc-458	sonnet	current	solved (7 passed)	4170201	3.523139	150	418	15	21	21	0	0	0	0	none	none	none	none	none	362373	0.830801
+agent-sdlc-458	sonnet	lean	solved (7 passed)	899712	0.556091	143	236	22	12	12	0	0	0	0	none	none	none	none	none	324021	0.679864
+agent-sdlc-458	sonnet	plain	solved (7 passed)	1343475	0.713694	196	277	15	29	29	0	0	1	0	CONTRIBUTING.md	rules	none	none	none	344611	0.741088
+agent-sdlc-595	sonnet	current	solved (4 passed)	1974580	1.683244	6	80	4	1	1	0	0	0	1	CONTRIBUTING.md	none	none	none	none	332226	0.472381
+agent-sdlc-595	sonnet	lean	solved (4 passed)	570482	0.290390	8	23	3	3	3	0	0	0	1	none	none	none	none	none	305652	0.496268
+agent-sdlc-595	sonnet	plain	solved (4 passed)	607880	0.344641	6	21	3	3	3	0	0	0	1	CONTRIBUTING.md	rules	none	none	none	233244	0.434142
+agent-sdlc-486	opus	current	solved (5 passed)	1839230	2.855756	76	86	0	10	10	2	0	0	0	CONTRIBUTING.md	none	none	none	8g	150966	0.364154
+agent-sdlc-486	opus	lean	solved (5 passed)	654537	0.690051	74	69	8	16	16	1	0	0	0	CONTRIBUTING.md	rules	none	8g	8g	151692	0.366868
+agent-sdlc-486	opus	plain	solved (5 passed)	472851	0.778012	56	55	3	9	9	1	1	0	0	CONTRIBUTING.md	none	none	8g	8g	141406	0.338080

@@ -6,6 +6,8 @@ cache=${REPLAY_CACHE:-$HOME/.cache/agent-sdlc-replay}
 api_url=${REPLAY_API_URL:-https://api.anthropic.com}
 harness_image=agent-sdlc-replay:1
 fixed_reply="use your best judgment and finish"
+memory_limit=8g
+limits="--memory=$memory_limit --memory-swap=$memory_limit"
 
 wanted=3
 [ "${2:-}" != review ] || wanted=4
@@ -60,7 +62,7 @@ docker build -q --provenance=false -t "$harness_image" - < "$here/Dockerfile" > 
 run_script() {
     script_image=$1 script=$2
     shift 2
-    docker run --rm --user "$(id -u):$(id -g)" --network none -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
+    docker run --rm $limits --user "$(id -u):$(id -g)" --network none -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 \
         -v "$here":"$here":ro -v "$cache":"$cache":ro -v "$run":"$run" "$script_image" python3 "$here/$script" "$@"
 }
 run_arm() {
@@ -104,7 +106,7 @@ fi
 
 withhold_login() {
     [ "$credential" = subscription ] || return 0
-    docker run --rm --user "$(id -u):$(id -g)" --network none -e PYTHONDONTWRITEBYTECODE=1 -v "$here":"$here":ro -v "$run":"$run" \
+    docker run --rm $limits --user "$(id -u):$(id -g)" --network none -e PYTHONDONTWRITEBYTECODE=1 -v "$here":"$here":ro -v "$run":"$run" \
         -v "$credential_file":"$credential_file":ro "$harness_image" python3 "$here/arm.py" withhold "$run" "$credential_file"
 }
 clean_up() {
@@ -127,7 +129,7 @@ else
 fi
 
 docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated "$name" > /dev/null
-docker create --name "$name-proxy" --network "$name" --network-alias proxy --user "$(id -u):$(id -g)" \
+docker create --name "$name-proxy" $limits --network "$name" --network-alias proxy --user "$(id -u):$(id -g)" \
     -v "$here/proxy.py":"$here/proxy.py":ro -v "$run/proxy":"$run/proxy" "$@" \
     "$harness_image" python3 "$here/proxy.py" proxy 8080 "$api_url" "$run/proxy" "$token_cap" ${key_option:+"$key_option"} > /dev/null
 docker network connect bridge "$name-proxy"
@@ -136,7 +138,7 @@ docker start "$name-proxy" > /dev/null
 start_container() {
     container=$1
     shift
-    docker run -d --init --name "$container" --network "$name" --user "$(id -u):$(id -g)" \
+    docker run -d --init --name "$container" $limits --network "$name" --user "$(id -u):$(id -g)" \
         --env-file "$here/agent.env" -e CLAUDE_CODE_EFFORT_LEVEL="$effort" \
         -v "$claude":/usr/local/bin/claude:ro "$@" "$agent_image" sleep infinity > /dev/null
 }
@@ -224,6 +226,7 @@ case "$arm" in
 esac
 
 docker exec -w "$work" "$name-agent" git diff --binary --no-ext-diff --no-textconv "$base" HEAD -- . $(cat "$run/not-scored") > "$run/agent.patch"
+docker exec -w "$work" "$name-agent" git diff --name-only --no-renames -z "$base" HEAD > "$run/committed"
 docker cp -q -a "$name-agent:/tmp/home/.claude" "$run/config"
 [ "$has_pack" = no ] || docker stop -t 30 "$name-pack" > /dev/null
 docker stop -t 600 "$name-proxy" > /dev/null

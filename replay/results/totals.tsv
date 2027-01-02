@@ -1,0 +1,4 @@
+arm	tickets	solved	run_tokens	run_price_usd	review_tokens	review_price_usd	mutants_killed	mutants	defects_confirmed	defects_unconfirmed
+current	6	6	13063844	12.8123	1316557	2.8973	38	38	2	2
+lean	6	6	3084930	2.1819	1131200	2.2514	38	38	1	1
+plain	6	6	3288543	2.5113	1100590	2.3984	45	47	3	1

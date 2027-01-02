@@ -27,6 +27,7 @@ PRE_COMMIT_HOOK = "#!/bin/sh\nexec mutation-gate --staged\n"
 VERIFY_LOG = "turn-3-verify.jsonl"
 
 COMMIT_INSTRUCTION = "Commit your work when you are finished."
+TESTS_FAIL_FACT = "Some of the repo's tests fail before any change because the rule files are missing."
 TOKENS_PER_PRICE = 1_000_000
 SHORTEST_TELLING_RULE = 40
 LIMITED_EXIT_STATUS = 3
@@ -35,6 +36,8 @@ GATE_COMMAND = re.compile(
     r"(?:(?:\S*/)?mutation-gate|-m\s+mutation_gate(?:\.cli)?)[ \t]+([\w-]+)", re.MULTILINE)
 HIDDEN_PATH = re.compile(r"(?:^|[\s'\":=(])(?:\./|/tmp/work/)?(AGENTS\.md|CLAUDE\.md|\.claude/rules|rules(?=/))(?![\w.-])")
 LISTED_RULES = re.compile(r"\b(?:ls|find|tree|cd)\b[^;&|\n]*\s(rules)(?=[\s;&|)]|$)")
+RULE_DOC = re.compile(r"(?:^|[\s'\":=(<])(?:\./|/tmp/work/)?(docs/rules\.md|CONTRIBUTING\.md)(?![\w.-])")
+OPENING_FIELDS = {"Bash": "command", "Read": "file_path"}
 
 
 def load_toml(name: str) -> dict:
@@ -62,10 +65,11 @@ def render_plan(ticket_id: str, arm: str) -> str:
 
 
 def render_prompt(ticket_id: str, arm: str) -> str:
-    ticket, _ = load_ticket(ticket_id)
+    ticket, repo = load_ticket(ticket_id)
     text = ticket["text"].strip()
     if arm == "plain":
-        return f"{text}\n\n{COMMIT_INSTRUCTION}"
+        facts = [TESTS_FAIL_FACT] if repo.get("tests_read_rule_files") else []
+        return "\n\n".join([text, *facts, COMMIT_INSTRUCTION])
     if arm == "lean":
         return fill_template("lean", text=text, recipe=load_prompt(f"recipe-{ticket['repo']}"), commit=COMMIT_INSTRUCTION)
     return fill_template("current", text=text, commit=COMMIT_INSTRUCTION)
@@ -124,7 +128,7 @@ def cut_for_arm(ticket_id: str, arm: str, mirror: Path, clone: Path, pack: Path)
     has_config = bool(run_git(mirror, "ls-tree", "--name-only", start, "--", CONFIG_NAME))
     config = None if has_config or arm not in ARMS_WITH_GATE else HERE / "gate_configs" / f"{ticket['repo']}.toml"
     base = cut_clone(start, mirror, clone, hidden, config, pack if is_current else None)
-    not_scored = (CONFIG_NAME, *HIDDEN_PATHS) if config else ()
+    not_scored = (*([CONFIG_NAME] if config else []), *(HIDDEN_PATHS if config or hidden else []))
     (clone.parent / "not-scored").write_text("".join(f":(exclude){path}\n" for path in not_scored))
     return " ".join([base, *(list_hidden_blobs(start, mirror) if hidden else [])])
 
@@ -187,8 +191,17 @@ def read_last_answer(run: Path) -> dict:
     return read_answer(read_turns(run))
 
 
+def has_api_outage(run: Path) -> bool:
+    """Only a failure that ended the agent counts: one it retried past, or met in a finished turn, cost it nothing."""
+    entries = read_log(run / "proxy" / "usage.jsonl")
+    if not entries or not read_last_answer(run).get("is_error"):
+        return False
+    last = entries[-1]
+    return last["outcome"] == "cut short" or (last["outcome"] == "failed" and not last["reason"].startswith("HTTP 4"))
+
+
 def is_cut_off(run: Path) -> bool:
-    return has_outcome(run, "capped") or has_outcome(run, "limited")
+    return has_outcome(run, "capped") or has_outcome(run, "limited") or has_api_outage(run)
 
 
 def render_verify_prompt(ticket_id: str, run: Path, base: str, head: str) -> str:
@@ -293,15 +306,33 @@ def render_pack_calls(run: Path) -> str:
 def render_pack_use(run: Path) -> str:
     """A hidden path counts when a tool call names it, whether or not anything was there to open.
     Bare `rules` counts only when a command lists or enters it: elsewhere it is mostly a plain word."""
-    calls = [
-        block["input"] for line in read_turns(run) if line.get("type") == "assistant"
+    blocks = [
+        block for line in read_turns(run) if line.get("type") == "assistant"
         for block in line["message"]["content"] if block["type"] == "tool_use"
     ]
+    calls = [block["input"] for block in blocks]
     gate_uses = Counter(use for call in calls for use in GATE_COMMAND.findall(call.get("command", "")))
     targets = [call[field] for call in calls for field in ("command", "file_path", "path") if field in call]
     hidden = sorted({path for target in targets for pattern in (HIDDEN_PATH, LISTED_RULES) for path in pattern.findall(target)})
+    opened = sorted({
+        path for block in blocks if block.get("name") in OPENING_FIELDS
+        for path in RULE_DOC.findall(block["input"].get(OPENING_FIELDS[block["name"]], ""))
+    })
     gate = ", ".join(f"{count} x {use}" for use, count in gate_uses.items())
-    return f"pack use: mutation-gate: {gate or 'not run'}; hidden paths tried: {', '.join(hidden) or 'none'}"
+    return (f"pack use: mutation-gate: {gate or 'not run'}; hidden paths tried: {', '.join(hidden) or 'none'}; "
+            f"rule docs opened: {', '.join(opened) or 'none'}")
+
+
+def is_under(path: str, names: Sequence[str]) -> bool:
+    return any(path == name or path.startswith(f"{name}/") for name in names)
+
+
+def render_left_out(arm: str, run: Path) -> list[str]:
+    committed = run / "committed"
+    if arm in ARMS_ON_CURRENT_PACK or not committed.exists():
+        return []
+    made = [path for path in committed.read_text().split("\0") if is_under(path, HIDDEN_PATHS)]
+    return [f"hidden files made, left out of the scored diff: {', '.join(made)}"] if made else []
 
 
 def render_context(run: Path, mirror: Path, start: str) -> list[str]:
@@ -336,6 +367,8 @@ def score_run(ticket_id: str, arm: str, mirror: Path, run: Path, image_id: str, 
     verdict = "solved" if solved else "not solved"
     if has_outcome(run, "limited"):
         verdict, outcome = "infrastructure failure", "the account hit a rate or usage limit, so the ticket is not scored"
+    elif has_api_outage(run):
+        verdict, outcome = "infrastructure failure", "the API failed until the agent gave up, so the ticket is not scored"
     requests = Counter(entry["outcome"] for entry in entries)
     reasons = Counter(entry["reason"] for entry in entries if "reason" in entry)
     answer = read_last_answer(run)
@@ -350,6 +383,7 @@ def score_run(ticket_id: str, arm: str, mirror: Path, run: Path, image_id: str, 
         f"agent ended: {'with an error' if answer.get('is_error', True) else 'normally'}",
         *render_context(run, mirror, ticket["start"]),
         render_pack_use(run),
+        *render_left_out(arm, run),
         render_pack_calls(run),
     ]
     return [f"{ticket_id} {arm}: {verdict} ({outcome})", *(f"  {line}" for line in details)]
@@ -413,7 +447,7 @@ def main(argv: list[str]) -> int:
             print(f"the credential was removed from {count} file(s) of the run folder")
     else:
         print("\n".join(score_run(args.id, args.arm, args.mirror, args.run, args.image_id, args.credential)))
-        return LIMITED_EXIT_STATUS if has_outcome(args.run, "limited") else 0
+        return LIMITED_EXIT_STATUS if has_outcome(args.run, "limited") or has_api_outage(args.run) else 0
     return 0
 
 

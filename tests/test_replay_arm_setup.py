@@ -20,6 +20,7 @@ from test_replay_arm import (  # noqa: E402, F401
 TICKET = "Greet with hello\n\nAcceptance: hello is printed."
 COMMIT = "Commit your work when you are finished."
 RULES_SYNCED = [".claude/rules/voice.md", "AGENTS.md"]
+HIDDEN_EXCLUDED = ":(exclude)AGENTS.md\n:(exclude)CLAUDE.md\n:(exclude).claude/rules\n:(exclude)rules\n"
 
 
 @pytest.fixture
@@ -57,7 +58,7 @@ def test_a_repo_with_its_own_gate_config_keeps_it_and_only_current_keeps_the_rul
     kept = [*KEPT_FILES, *([] if hidden_count else HIDDEN_FILES)]
     assert (len(blobs), files) == (hidden_count, sorted(kept))
     assert (ask.run / "clone" / ".mutation-gate.toml").read_text().startswith(REPO_RULE)
-    assert (ask.run / "not-scored").read_text() == ""
+    assert (ask.run / "not-scored").read_text() == (HIDDEN_EXCLUDED if hidden_count else "")
 
 
 @pytest.mark.parametrize("name, added", [
@@ -69,7 +70,7 @@ def test_a_repo_without_a_gate_config_gets_one_that_is_kept_out_of_the_scored_di
     _, files = _cut(ask, toy, name)
     assert files == sorted([*added, *(file for file in KEPT_FILES if file != ".mutation-gate.toml")])
     assert (ask.run / "not-scored").read_text() == (
-        ":(exclude).mutation-gate.toml\n:(exclude)AGENTS.md\n:(exclude)CLAUDE.md\n:(exclude).claude/rules\n:(exclude)rules\n" if added else "")
+        ":(exclude).mutation-gate.toml\n" + HIDDEN_EXCLUDED if added else HIDDEN_EXCLUDED)
     if added:
         assert (ask.run / "clone" / ".mutation-gate.toml").read_text() == TOY_GATE_CONFIG
     if len(added) > 1:

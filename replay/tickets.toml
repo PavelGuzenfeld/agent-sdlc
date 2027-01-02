@@ -2,6 +2,7 @@
 url = "https://github.com/PavelGuzenfeld/agent-sdlc"
 image = "agent-sdlc-replay:1"
 test_command = ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", "hidden_tests"]
+tests_read_rule_files = true
 
 [repos.edge-ai-performance-aware-course]
 url = "https://github.com/PavelGuzenfeld/edge-ai-performance-aware-course"
