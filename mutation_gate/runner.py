@@ -50,6 +50,9 @@ CAPTURED_OUTPUT_RE = re.compile(
     rb"^-+ Captured [^\n]*$.*?(?=^([-_=])\1* [^\n]* \1+$|^\S[^\n]*:\d+: |\Z)",
     re.MULTILINE | re.DOTALL,
 )
+CAPTURED_SECTION_RE = re.compile(
+    rb"^-+ Captured [^\n]*$.*?(?=^([-_=])\1* [^\n]* \1+$|\Z)", re.MULTILINE | re.DOTALL
+)
 # Exit 0 with no pass marker: a runner that never loaded the code still exits 0,
 # and the gate would read that as every mutant surviving.
 NO_PASS_MARKER = "exited 0 without reporting a pass"
@@ -236,6 +239,13 @@ class EnvironmentUnavailable(GateError):
     """A docker command reported the daemon unreachable and the gate's own probe agreed."""
 
 
+def _has_traceback_frame_in(out: bytes, path: str) -> bool:
+    """`path` is repo-relative, as pytest's short traceback prints a file under its working directory."""
+    frame = rb"^" + re.escape(path.encode()) + rb":\d+: in "
+    reported = CAPTURED_SECTION_RE.sub(b"", ANSI_COLOR_RE.sub(b"", out))
+    return re.search(frame, reported, re.MULTILINE) is not None
+
+
 def _environment_causes(out: bytes) -> list[str]:
     reported = CAPTURED_OUTPUT_RE.sub(b"", ANSI_COLOR_RE.sub(b"", out))
     return [
@@ -311,7 +321,9 @@ def _terminate(proc: subprocess.Popen, container: str | None) -> None:
             proc.wait(timeout=TERM_GRACE_SECONDS)
 
 
-def run_capped(repo: Repo, command: str, timeout: float | None = None) -> str:
+def run_capped(
+    repo: Repo, command: str, timeout: float | None = None, mutated_file: str | None = None
+) -> str:
     """One of the verdicts above, within `timeout`, with any container the
     command started removed if it overruns. Every subprocess the gate starts
     goes through here, or a hang wedges the run and leaks what it was holding."""
@@ -333,7 +345,8 @@ def run_capped(repo: Repo, command: str, timeout: float | None = None) -> str:
     out = out or b""
     _refuse_environment_failure(command, proc.returncode, _environment_causes(out))
     if proc.returncode in PYTEST_ABORT_EXIT_CODES:
-        return ABORTED
+        broke_the_load = mutated_file and _has_traceback_frame_in(out, mutated_file)
+        return FAILED if broke_the_load else ABORTED
     if proc.returncode != 0:
         return FAILED
     if pattern and not re.search(pattern, (out or b"").decode(errors="ignore")):
@@ -342,13 +355,17 @@ def run_capped(repo: Repo, command: str, timeout: float | None = None) -> str:
 
 
 def _run_tests(
-    repo: Repo, tests: list[str], test_command: str, timeout: float | None = None
+    repo: Repo,
+    tests: list[str],
+    test_command: str,
+    timeout: float | None = None,
+    mutated_file: str | None = None,
 ) -> str:
     """Verdict within `timeout`. Timing out is not-green: a mutant can make the
     suite hang — `break` to `continue`, or a divide that never settles — and a
     hung gate is worse than a wrong verdict."""
     for command in _test_commands(test_command, tests):
-        verdict = run_capped(repo, command, timeout)
+        verdict = run_capped(repo, command, timeout, mutated_file)
         if verdict != PASSED:
             return verdict
     return PASSED
@@ -472,7 +489,7 @@ def classify(
     if not tests:
         return Result(mutant, NO_TESTS, [])
     with mutated(repo, mutant):
-        verdict = _run_tests(repo, tests, test_command, timeout)
+        verdict = _run_tests(repo, tests, test_command, timeout, mutant.file)
     if verdict == ABORTED:
         raise GateError(
             f"mutant run {verdict} at {mutant.file}:{mutant.line}: no test failed, so "

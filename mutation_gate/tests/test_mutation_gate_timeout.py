@@ -21,7 +21,7 @@ def verdict(tmp_path, monkeypatch):
     def _classify(outcome: str, capped: dict | None = None) -> str:
         monkeypatch.setattr(runner, "mutated", lambda *a: contextlib.nullcontext())
 
-        def fake_run_tests(_repo, _tests, _cmd, timeout=None):
+        def fake_run_tests(_repo, _tests, _cmd, timeout=None, *_):
             if capped is not None:
                 capped["timeout"] = timeout
             return outcome
